@@ -191,7 +191,7 @@ class AccessoryDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.entities), 2)  # Only limits precede discovery.
         self.assertEqual(self._accessories(), [])
         # Port, accessory, reserve and Eco discovery unsubscribe on unload.
-        self.assertEqual(len(self.coordinator.listeners), 13)
+        self.assertEqual(len(self.coordinator.listeners), 14)
         self.coordinator.publish(
             {
                 "car_chargers": [None, {}, _car(type=99), _car(seq=True), _car(sw=0)],
@@ -234,6 +234,28 @@ class AccessoryDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             len({entity._attr_unique_id for entity in self.entities}),
             len(self.entities),
         )
+
+    async def test_car_power_outlet_cable_limit_requires_attached_cable(self) -> None:
+        await self._setup()
+        row = _car(seq=2, type=1, p_from_car_low=0, p_from_car_v=100, p_from_car_up=100)
+        self.coordinator.publish({"car_chargers": [row]})
+        self.assertEqual(self._accessories(), [])
+        port = {"type": 5, "seq": 2, "accessory_type": 1}
+        self.coordinator.publish({"car_chargers": [row], "interfaces": [port]})
+        entity, = self._accessories()
+        self.assertIsInstance(entity, number.DjiPowerCarCableLimitNumber)
+        self.assertTrue(entity.available)
+        self.assertEqual(entity._attr_name, "SDC 2 car recharge limit")
+        self.assertEqual((entity.native_min_value, entity.native_max_value), (0, 100))
+        self.assertEqual(entity._attr_native_unit_of_measurement, "W")
+        self.assertEqual(entity._attr_native_step, 1)
+        await entity.async_set_native_value(49)
+        self.coordinator.async_set_car_charger.assert_awaited_once_with(
+            5, 2, 1, recharge_power_w=49
+        )
+        self.coordinator.publish({"car_chargers": [row], "interfaces": []})
+        self.assertFalse(entity.available)
+        self.assertIsNone(entity.native_value)
 
     async def test_zero_sequence_is_preserved_when_reported(self) -> None:
         await self._setup()
@@ -377,7 +399,7 @@ class AccessoryDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             "station_rules": [11],
         }
         await self._setup()
-        self.assertEqual(len(self.coordinator.listeners), 13)
+        self.assertEqual(len(self.coordinator.listeners), 14)
         self.assertIn("SDC 1 power", [e._attr_name for e in self._accessories()])
         self.assertIn(
             "SDC 1 car recharging", [e._attr_name for e in self._accessories()]

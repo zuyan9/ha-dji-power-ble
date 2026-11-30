@@ -32,8 +32,12 @@ used only during setup to retrieve the device's local credential.
 - Control:
   - AC output
   - Discharge and recharge limit
+  - [AC recharge speed](docs/protocol.md#recharge-speed) (e.g. 500 W / 1000 W) on
+    stations that report it, such as the Power 1000 Mini
   - Solar accessory [custom backup reserve level](docs/backup-reserve.md)
   - SDC accessory [info and controls](docs/accessory-controls.md)
+  - Device, screen, and AC output [timeouts](docs/protocol.md#display) on the
+    Power 1000 V2
   - Individual [USB-A and USB-C output switches](docs/accessory-controls.md#usb-outputs), car-outlet switches, where reported
   - [Energy Saver](docs/energy-saver.md) mode, Scheduled Periods controls and
     auto resume, plus Time of Use discharge/recharge watts and

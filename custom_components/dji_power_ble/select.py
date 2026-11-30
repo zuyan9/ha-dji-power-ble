@@ -16,9 +16,19 @@ from .accessory import (
     async_discover_feature,
 )
 from .const import DOMAIN
-from .duml import ENERGY_SAVER_MODES
+from .duml import (
+    CAR_CHARGER_TYPES,
+    DISPLAY_SETTING_OPTIONS,
+    ENERGY_SAVER_MODES,
+    parse_recharge_modes,
+)
 from .entity import DjiPowerEntity
-from .features import ModelFeature, energy_saver_options, feature_available
+from .features import (
+    ModelFeature,
+    energy_saver_options,
+    feature_available,
+    supports_feature,
+)
 
 
 async def async_setup_entry(
@@ -33,16 +43,66 @@ async def async_setup_entry(
         coordinator, entry, async_add_entities, ModelFeature.TOU_POWER_CONTROL,
         lambda: [DjiPowerAdjustmentSelect(coordinator)],
     )
+    if supports_feature(coordinator.device.model, ModelFeature.DISPLAY_SETTINGS):
+        async_discover_feature(
+            coordinator, entry, async_add_entities, ModelFeature.DISPLAY_SETTINGS,
+            lambda: [
+                DjiPowerDisplaySettingSelect(coordinator, field)
+                for field in DISPLAY_SETTING_OPTIONS
+            ],
+        )
+    async_discover_feature(
+        coordinator, entry, async_add_entities, ModelFeature.RECHARGE_MODE,
+        lambda: [DjiPowerRechargeModeSelect(coordinator)],
+    )
     async_discover_accessories(
         coordinator,
         entry,
         async_add_entities,
         {
-            "car_chargers": lambda identity: [
-                DjiPowerCarModeSelect(coordinator, identity)
-            ]
+            "car_chargers": lambda identity: (
+                [DjiPowerCarModeSelect(coordinator, identity)]
+                if identity[2] in CAR_CHARGER_TYPES
+                else []
+            )
         },
     )
+
+
+class DjiPowerDisplaySettingSelect(DjiPowerEntity, SelectEntity):
+    """Select an option from the station's display and timeout record."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator, field: str) -> None:
+        super().__init__(coordinator)
+        self._field = field
+        self._attr_translation_key = field
+        self._attr_unique_id = f"{coordinator.entry.data[CONF_ADDRESS]}_setting_{field}"
+        self._attr_options = list(DISPLAY_SETTING_OPTIONS[field])
+
+    @property
+    def available(self) -> bool:
+        return super().available and feature_available(
+            self.coordinator.data or {}, ModelFeature.DISPLAY_SETTINGS
+        )
+
+    @property
+    def current_option(self) -> str | None:
+        settings = (self.coordinator.data or {}).get("display_settings")
+        if not isinstance(settings, dict):
+            return None
+        value = settings.get(self._field)
+        return next(
+            (option for option, raw in DISPLAY_SETTING_OPTIONS[self._field].items()
+             if raw == value),
+            None,
+        )
+
+    async def async_select_option(self, option: str) -> None:
+        if option not in self._attr_options:
+            raise ServiceValidationError("unsupported display or timeout setting")
+        await self.coordinator.async_set_display_setting(self._field, option)
 
 
 class DjiPowerEnergySaverModeSelect(DjiPowerEntity, SelectEntity):
@@ -82,6 +142,46 @@ class DjiPowerEnergySaverModeSelect(DjiPowerEntity, SelectEntity):
                 "modes appear after they are set up in DJI Home"
             )
         await self.coordinator.async_set_energy_saver_mode(option)
+
+
+class DjiPowerRechargeModeSelect(DjiPowerEntity, SelectEntity):
+    """Choose the AC recharge speed (500 W / 1000 W on the Power 1000 Mini)."""
+
+    _attr_name = "Recharge speed"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.entry.data[CONF_ADDRESS]}_recharge_mode"
+
+    def _modes(self) -> dict[int, int]:
+        return parse_recharge_modes((self.coordinator.data or {}).get("key_1e")) or {}
+
+    def _labels(self) -> dict[str, int]:
+        """Label each speed with the watts the station reports."""
+        return {f"{w} W": w for w in sorted(self._modes())}
+
+    @property
+    def available(self) -> bool:
+        return super().available and feature_available(
+            self.coordinator.data or {}, ModelFeature.RECHARGE_MODE
+        )
+
+    @property
+    def options(self) -> list[str]:
+        return list(self._labels())
+
+    @property
+    def current_option(self) -> str | None:
+        modes = self._modes()
+        return next((k for k, w in self._labels().items() if modes[w] == 1), None)
+
+    async def async_select_option(self, option: str) -> None:
+        if option not in (labels := self._labels()):
+            raise ServiceValidationError(
+                "the station does not offer this recharge speed"
+            )
+        await self.coordinator.async_set_recharge_mode(labels[option])
 
 
 class DjiPowerAdjustmentSelect(DjiPowerEntity, SelectEntity):

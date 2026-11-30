@@ -75,10 +75,14 @@ class PortCapabilityTests(unittest.TestCase):
 
 
 class FeatureCapabilityTests(unittest.TestCase):
-    def test_known_models_can_discover_all_features_but_generic_model_cannot(self):
+    def test_feature_support_by_model(self):
         for feature in features.ModelFeature:
             for model in duml.MODEL_NAMES.values():
-                self.assertTrue(features.supports_feature(model, feature))
+                expected = (
+                    feature != features.ModelFeature.DISPLAY_SETTINGS
+                    or model == "DJI Power 1000 V2"
+                )
+                self.assertEqual(features.supports_feature(model, feature), expected)
             self.assertFalse(features.supports_feature("DJI Power", feature))
 
     def test_schedule_requires_reported_list_available_eco_and_rule_5(self):
@@ -104,6 +108,21 @@ class FeatureCapabilityTests(unittest.TestCase):
         for change in (
             {"eco_available": False}, {"station_rules": [5]},
             {"station_rules": [6]}, {"power_adjustment": None},
+        ):
+            with self.subTest(change=change):
+                self.assertFalse(features.feature_available(data | change, feature))
+
+    def test_recharge_mode_requires_rule_8_and_one_selected_speed(self):
+        # 500 W selected and 1000 W, as a Power 1000 Mini reports them.
+        speeds = "1f10060001f4010000011f10060002e803000002"
+        data = {"key_1e": speeds, "station_rules": [8]}
+        feature = features.ModelFeature.RECHARGE_MODE
+        self.assertTrue(features.feature_available(data, feature))
+        for change in (
+            {"station_rules": [7]}, {"station_rules": None}, {"key_1e": None},
+            {"key_1e": speeds[:20]},  # One speed.
+            {"key_1e": speeds[:18] + "02" + speeds[20:]},  # None selected.
+            {"key_1e": speeds[:-2] + "01"},  # Two selected.
         ):
             with self.subTest(change=change):
                 self.assertFalse(features.feature_available(data | change, feature))
