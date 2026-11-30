@@ -490,6 +490,9 @@ def parse_report(payload: bytes) -> dict[str, object]:
     data["ac_output_w"] = group_output.get(2, 0)
     data["dc_output_w"] = group_output.get(3, 0)
     data["charge_input_w"] = group_input.get(1, 0)
+    # A grid-tied station feeds the grid through its AC input port. Reports omit
+    # an idle port, so read the group total rather than the per-port value.
+    data["grid_output_w"] = group_output.get(1, 0)
     for name in ("usb_a", "usb_c", "sdc", "sdc_lite", "cigarette", "xt60"):
         data[f"{name}_output_w"] = interface_output.get(name, 0)
         data[f"{name}_input_w"] = interface_input.get(name, 0)
@@ -1778,6 +1781,19 @@ MODEL_NAMES = {
 # Other DJI products, such as Romo vacuums, share the manufacturer ID.
 POWER_MODEL_CODES = frozenset(MODEL_NAMES)
 _UNMODELED_NAME = re.compile(r"DJI Power \(0x([0-9A-F]{2})\)")
+
+
+# Advertised BLE name prefixes, for scanners (e.g. ESPHome proxies) that drop the
+# manufacturer data. Only names seen on hardware are listed.
+_NAME_PREFIXES = {"Power1000Mini-": "DJI Power 1000 Mini"}
+
+
+def model_from_name(name: str | None) -> str | None:
+    """Return the model for a known advertised BLE name, else None."""
+    for prefix, model in _NAME_PREFIXES.items():
+        if name and name.startswith(prefix):
+            return model
+    return None
 
 
 def resolve_model(model: str) -> str:
