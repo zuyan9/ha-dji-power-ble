@@ -10,9 +10,9 @@ from .duml import (
     GRID_TIED_RULE,
     MODEL_NAMES,
     PORT_SWITCH_RULE,
+    RECHARGE_MODE_RULE,
     parse_light,
     parse_low_battery_alarm,
-    RECHARGE_MODE_RULE,
     parse_recharge_modes,
 )
 

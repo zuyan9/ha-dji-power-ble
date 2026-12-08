@@ -64,8 +64,8 @@ RULES_KEY = 0x0E
 TIME_PERIODS_KEY = 0x16
 ECO_MODE_KEY = 0x18
 LIGHT_KEY = 0x1B
-LOW_BATTERY_ALARM_KEY = 0x21
 RECHARGE_MODE_KEY = 0x1E
+LOW_BATTERY_ALARM_KEY = 0x21
 
 # DJI Home requests these optional configuration keys on every station model.
 APP_DISCOVERY_KEYS = (
@@ -1987,7 +1987,9 @@ def build_light_set_payload(
         raise ProtocolError("the station did not report a light setting")
     if mode is not None and mode not in LIGHT_MODES:
         raise ProtocolError("light mode must be off, on or SOS")
-    if brightness is not None and not light["minimum"] <= brightness <= light["maximum"]:
+    if brightness is not None and not (
+        light["minimum"] <= brightness <= light["maximum"]
+    ):
         raise ProtocolError(
             f"light brightness must be {light['minimum']}-{light['maximum']}"
         )

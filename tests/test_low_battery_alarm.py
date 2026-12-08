@@ -17,8 +17,9 @@ sys.modules[SPEC.name] = duml
 SPEC.loader.exec_module(duml)
 
 
-def written(payload: bytes) -> str:
-    return duml.parse_keyed_values(payload)[duml.LOW_BATTERY_ALARM_KEY].hex()
+def written(current: str, enabled: bool) -> dict[int, bytes]:
+    payload = duml.build_low_battery_alarm_set_payload(current, enabled)
+    return duml.parse_keyed_values(payload)
 
 
 class LowBatteryAlarmTests(unittest.TestCase):
@@ -29,8 +30,9 @@ class LowBatteryAlarmTests(unittest.TestCase):
             self.assertIsNone(duml.parse_low_battery_alarm(bad), bad)
 
     def test_build(self) -> None:
-        self.assertEqual(written(duml.build_low_battery_alarm_set_payload("010105", False)), "010205")
-        self.assertEqual(written(duml.build_low_battery_alarm_set_payload("010205", True)), "010105")
+        key = duml.LOW_BATTERY_ALARM_KEY
+        self.assertEqual(written("010105", False)[key].hex(), "010205")
+        self.assertEqual(written("010205", True)[key].hex(), "010105")
         with self.assertRaises(duml.ProtocolError):
             duml.build_low_battery_alarm_set_payload("", True)
 
