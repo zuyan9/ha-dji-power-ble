@@ -1518,8 +1518,8 @@ class DjiPowerDevice:
         name = f"key_{key:02x}"
         async with self._operation_lock:
             try:
-                async with asyncio.timeout(DEFAULT_REQUEST_TIMEOUT):
-                    update = await self._read_config(key, require_complete=True)
+                # The request's own timeout reports an unanswered read as an error.
+                update = await self._read_config(key, require_complete=True)
                 payload = build(update.get(name))
             except ProtocolError as error:
                 raise DjiPowerError(str(error)) from error
