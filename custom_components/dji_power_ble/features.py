@@ -10,6 +10,7 @@ from .duml import (
     GRID_TIED_RULE,
     MODEL_NAMES,
     PORT_SWITCH_RULE,
+    parse_light,
     parse_low_battery_alarm,
     RECHARGE_MODE_RULE,
     parse_recharge_modes,
@@ -40,6 +41,7 @@ class ModelFeature(StrEnum):
     SDC_CONTROLS = "sdc_controls"
     USB_CONTROLS = "usb_controls"
     RESERVE_CONTROL = "reserve_control"
+    LIGHT_CONTROLS = "light_controls"
     LOW_BATTERY_ALARM = "low_battery_alarm"
     DISPLAY_SETTINGS = "display_settings"
     RECHARGE_MODE = "recharge_mode"
@@ -72,6 +74,8 @@ def station_rule_enabled(data: dict, rule: int) -> bool:
 
 def feature_available(data: dict, feature: ModelFeature) -> bool:
     """Apply the known record and station-rule gates for an optional feature."""
+    if feature == ModelFeature.LIGHT_CONTROLS:
+        return parse_light(data.get("key_1b")) is not None
     if feature == ModelFeature.LOW_BATTERY_ALARM:
         return parse_low_battery_alarm(data.get("key_21")) is not None
     if feature == ModelFeature.DISPLAY_SETTINGS:

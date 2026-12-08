@@ -27,6 +27,7 @@ from .duml import (
     DISPLAY_SETTING_OPTIONS,
     DISPLAY_SETTINGS_KEY,
     ECO_MODE_KEY,
+    LIGHT_KEY,
     LOW_BATTERY_ALARM_KEY,
     ENERGY_STORAGE_KEY,
     EXPANSION_BATTERIES_KEY,
@@ -50,6 +51,7 @@ from .duml import (
     DumlStream,
     ProtocolError,
     build_auto_resume_set_payload,
+    build_light_set_payload,
     build_low_battery_alarm_set_payload,
     build_car_charger_set_payload,
     build_charge_limits_set_payload,
@@ -72,6 +74,7 @@ from .duml import (
     normalize_pair_key,
     normalize_time_periods,
     parse_keyed_values,
+    parse_light,
     parse_low_battery_alarm,
     parse_recharge_modes,
     parse_report,
@@ -1524,6 +1527,26 @@ class DjiPowerDevice:
                 if matches((await self._read_config(key)).get(name)):
                     return
             raise DjiPowerError("station did not report the requested setting")
+
+    async def set_light(
+        self, *, mode: int | None = None, brightness: int | None = None
+    ) -> None:
+        """Set the light mode (1 off, 2 on, 3 SOS) and/or brightness."""
+
+        def matches(value: object) -> bool:
+            light = parse_light(value)
+            return light is not None and all(
+                wanted is None or light[field] == wanted
+                for field, wanted in (("mode", mode), ("brightness", brightness))
+            )
+
+        await self._write_setting(
+            LIGHT_KEY,
+            lambda current: build_light_set_payload(
+                current, mode=mode, brightness=brightness
+            ),
+            matches,
+        )
 
     async def set_low_battery_alarm(self, enabled: bool) -> None:
         """Switch the low-battery alarm."""
