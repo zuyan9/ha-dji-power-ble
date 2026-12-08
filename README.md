@@ -19,34 +19,19 @@ used only during setup to retrieve the device's local credential.
 ## Features
 
 - Monitor:
-  - Battery level, remaining time, charging time, temperature, and charging status
-  - [Primary battery status](docs/protocol.md#battery-time-and-charging), where reported
-  - Input, output, AC, USB, SDC, etc. power readings
-  - [Grid-tied AC port output](docs/energy-saver.md), on stations that offer
-    grid-tied modes
+  - Battery level, remaining time, charging time, temperature, charging status, [primary battery status](docs/protocol.md#battery-time-and-charging)
+  - Input, output, AC, USB, SDC, etc. power readings, [grid-tied AC port output](docs/energy-saver.md)
   - Expansion battery devices with battery level and pack diagnostics
-  - Firmware, battery cycle, timezone, display, reserve, and cloud-status
-    diagnostics
-  - [Bluetooth source](docs/troubleshooting.md#station-keeps-disconnecting): the
-    adapter or proxy holding the connection, with its signal strength at connection
+  - Firmware, battery cycle, timezone, display, reserve, cloud status, and [bluetooth source](docs/troubleshooting.md#station-keeps-disconnecting)
 - Control:
-  - AC output
-  - Discharge and recharge limit
-  - [AC recharge speed](docs/protocol.md#recharge-speed) (e.g. 500 W / 1000 W) on
-    stations that report it, such as the Power 1000 Mini
-  - [Light](docs/protocol.md#light) with brightness and the SOS effect, on stations
-    that report it, such as the Power 1000 Mini
-  - [Low battery alarm](docs/protocol.md#low-battery-alarm) on stations that offer
-    it, such as the Power 1000 Mini
+  - AC output control, car outlet switch
+  - Discharge and recharge limit, [AC recharge speed](docs/protocol.md#recharge-speed) control
+  - [USB-A and USB-C output switches](docs/accessory-controls.md#usb-outputs)
   - Solar accessory [custom backup reserve level](docs/backup-reserve.md)
   - SDC accessory [info and controls](docs/accessory-controls.md)
-  - Device, screen, and AC output [timeouts](docs/protocol.md#display) on the
-    Power 1000 V2
-  - Individual [USB-A and USB-C output switches](docs/accessory-controls.md#usb-outputs), car-outlet switches, where reported
-  - [Energy Saver](docs/energy-saver.md) mode, Scheduled Periods controls and
-    auto resume, plus Time of Use discharge/recharge watts and
-    [electricity price periods](docs/time-periods.md), where station
-    configuration and rules offer them
+  - Device, screen, and AC output [timeouts settings](docs/protocol.md#display), and [light](docs/protocol.md#light) control
+  - [Energy Saver](docs/energy-saver.md) mode, Scheduled Periods, Time of Use and [electricity price periods](docs/time-periods.md)
+  - [Low battery alarm](docs/protocol.md#low-battery-alarm) switch
 
 
 ## Requirements
@@ -62,7 +47,7 @@ used only during setup to retrieve the device's local credential.
 [![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=zuyan9&repository=ha-dji-power-ble&category=integration)
 
 Click the badge above, or search for **DJI Power BLE** in **Settings → Marketplace**
-(or [HACS](https://hacs.xyz/) on Home Assistant 2026.8–2026.10), install it, and
+(or [HACS](https://hacs.xyz/)), install it, and
 restart Home Assistant if prompted.
 
 If it does not appear yet, add `https://github.com/zuyan9/ha-dji-power-ble` as a
@@ -79,7 +64,7 @@ restart Home Assistant.
 Add **DJI Power BLE** from Settings → Devices & services. A nearby station should also be
 discovered automatically. The setup flow offers three credential paths:
 
-1. **DJI account** — sign in and solve DJI's image captcha. The integration reads the
+1. **DJI account** — sign in and solve captcha. The integration reads the
    station's `pair_key`, then discards the password and member token.
 2. **Existing DJI member token** — use an [`x-member-token`](https://github.com/xn0tsa/dji-home-credential-extractor) once to fetch the key.
 3. **Manual pair key** — enter the BLE address and 32-character key directly.
