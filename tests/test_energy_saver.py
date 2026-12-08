@@ -672,6 +672,31 @@ class EnergySaverDeviceTests(unittest.IsolatedAsyncioTestCase):
                 await self.device.set_energy_saver_mode(mode)
         self.assert_not_written()
 
+    async def test_scheduled_modes_read_longer_price_period_rows(self) -> None:
+        # DJI Home 1.7.5 reads a u32 price after the ten schedule bytes, and rows
+        # of fifteen bytes were reported for one station (issue #61). Selecting
+        # a mode reads the list and writes only the eco record.
+        for tail in (bytes.fromhex("350c0000"), bytes.fromhex("350c000001")):
+            row = PEAK_VALUE[4:] + tail
+            self.client.values[0x16] = (
+                PEAK_VALUE[:2] + len(row).to_bytes(2, "little") + row
+            )
+            for mode in ("scheduled", "time_of_use"):
+                with self.subTest(size=len(row), mode=mode):
+                    self.client.values[0x18] = eco_record(mode=1, grid_mode=3)
+                    self.client.requests.clear()
+                    await self.device.set_energy_saver_mode(mode)
+                    self.assertEqual(self.device.data["energy_saver_mode"], mode)
+                    self.assertEqual(
+                        [request for request in self.client.requests
+                         if request[0] == duml.GET_COMMAND],
+                        [GET_ECO, GET_RULES, GET_PERIODS, GET_ECO],
+                    )
+                    self.assertEqual(
+                        set(duml.parse_keyed_values(self.client.requests[3][1])),
+                        {0x18, 0x0E},
+                    )
+
     async def test_active_mode_is_not_rewritten(self) -> None:
         await self.device.set_energy_saver_mode("self_consumption")
         self.assertEqual(self.client.requests, [GET_ECO, GET_RULES])

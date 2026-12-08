@@ -80,6 +80,7 @@ from .duml import (
     parse_report,
     parse_set_ack,
     parse_telemetry,
+    time_period_rows,
     validate_time_periods_mode,
     with_charge_power,
 )
@@ -213,6 +214,9 @@ class DjiPowerDevice:
         self._expansion_refresh_task: asyncio.Task[None] | None = None
         self._disconnecting = False
         self._charge_power_minimum: int | None = None
+        # Row length of the last price-period list that had rows. An empty list
+        # does not show which length the station uses.
+        self._time_period_row_size: int | None = None
         # A recharge power written below the station's minimum, which the station
         # reports as its midpoint, and when a recharge power was last sent.
         self._below_minimum_charge_power: int | None = None
@@ -310,6 +314,12 @@ class DjiPowerDevice:
             else:
                 # Replaced, for example from DJI Home or by a mode change.
                 self._below_minimum_charge_power = None
+        if update.get("time_periods") and isinstance(
+            record := update.get("key_16"), str
+        ):
+            self._time_period_row_size = max(
+                len(row) for _, row in time_period_rows(record)
+            )
         return update
 
     def _merge_data(self, update: dict[str, object]) -> None:
@@ -1200,6 +1210,10 @@ class DjiPowerDevice:
 
     async def _read_time_periods(self) -> list[dict[str, object]]:
         """Require a valid fresh schedule, including an explicit empty list."""
+        return (await self._read_time_period_record())[0]
+
+    async def _read_time_period_record(self) -> tuple[list[dict[str, object]], str]:
+        """Read a valid fresh schedule and the record it was decoded from."""
         try:
             async with asyncio.timeout(DEFAULT_REQUEST_TIMEOUT):
                 update = await self._read_config(
@@ -1215,7 +1229,7 @@ class DjiPowerDevice:
                 raise DjiPowerDisconnectedError("Bluetooth connection lost") from error
             self._merge_data({"time_periods": None, "key_16": None})
             raise DjiPowerError(str(error)) from error
-        return periods
+        return periods, update["key_16"]
 
     async def get_time_periods(self) -> list[dict[str, object]]:
         """Read a fresh tariff schedule without interrupting a write."""
@@ -1246,7 +1260,7 @@ class DjiPowerDevice:
         except ProtocolError as error:
             raise DjiPowerError(str(error)) from error
         async with self._operation_lock:
-            current = await self._read_time_periods()
+            current, record = await self._read_time_period_record()
             eco_mode = await self._read_eco_mode()
             await self._read_station_rules()
             if not feature_available(self.data, ModelFeature.TARIFF_SCHEDULE):
@@ -1261,10 +1275,18 @@ class DjiPowerDevice:
                 raise DjiPowerScheduleChangedError(
                     "the station's time periods changed while you were editing"
                 )
-            await self._set(
-                build_time_periods_set_payload(requested),
-                (TIME_PERIODS_KEY, RULES_KEY),
-            )
+            try:
+                # Rows follow the fresh list: a period it already holds is
+                # written back as reported, and a new one in the same length.
+                # An empty list has no row, so the last length seen is used.
+                payload = build_time_periods_set_payload(
+                    requested,
+                    current_value=record,
+                    row_size=self._time_period_row_size,
+                )
+            except ProtocolError as error:
+                raise DjiPowerError(str(error)) from error
+            await self._set(payload, (TIME_PERIODS_KEY, RULES_KEY))
             for attempt in range(READBACK_RETRIES + 1):
                 if attempt:
                     await asyncio.sleep(READBACK_RETRY_INTERVAL)
