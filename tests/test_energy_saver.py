@@ -697,6 +697,21 @@ class EnergySaverDeviceTests(unittest.IsolatedAsyncioTestCase):
                         {0x18, 0x0E},
                     )
 
+    async def test_unreadable_price_periods_stay_in_the_state_for_diagnostics(
+        self,
+    ) -> None:
+        # A row of an unknown type blocks the mode; its record is not erased.
+        unreadable = PEAK_VALUE[:4] + b"\x03" + PEAK_VALUE[5:]
+        self.client.values[0x16] = unreadable
+        self.client.values[0x18] = eco_record(mode=1, grid_mode=3)
+        with self.assertRaisesRegex(
+            device_module.DjiPowerError, "omitted or returned invalid time periods"
+        ):
+            await self.device.set_energy_saver_mode("scheduled")
+        self.assert_not_written()
+        self.assertIsNone(self.device.data["time_periods"])
+        self.assertEqual(self.device.data["key_16"], unreadable.hex())
+
     async def test_active_mode_is_not_rewritten(self) -> None:
         await self.device.set_energy_saver_mode("self_consumption")
         self.assertEqual(self.client.requests, [GET_ECO, GET_RULES])

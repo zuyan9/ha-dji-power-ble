@@ -1215,6 +1215,7 @@ class DjiPowerDevice:
 
     async def _read_time_period_record(self) -> tuple[list[dict[str, object]], str]:
         """Read a valid fresh schedule and the record it was decoded from."""
+        update: dict[str, object] = {}
         try:
             async with asyncio.timeout(DEFAULT_REQUEST_TIMEOUT):
                 update = await self._read_config(
@@ -1228,7 +1229,9 @@ class DjiPowerDevice:
         except (DjiPowerError, BleakError, EOFError, TimeoutError) as error:
             if not self.is_connected:
                 raise DjiPowerDisconnectedError("Bluetooth connection lost") from error
-            self._merge_data({"time_periods": None, "key_16": None})
+            # A record that was read but not understood stays in the diagnostics
+            # download, which is how an owner can show what the station sends.
+            self._merge_data({"time_periods": None, "key_16": update.get("key_16")})
             raise DjiPowerError(str(error)) from error
         return periods, update["key_16"]
 

@@ -218,6 +218,39 @@ class TimePeriodsDeviceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(self.device.data["time_periods"])
                 self.assertFalse(self.device._operation_lock.locked())
 
+    async def test_unreadable_record_is_kept_for_diagnostics_until_omitted(self):
+        # Rows of an unknown type and of nine bytes: read, but not understood.
+        for unreadable in (
+            PEAK_VALUE[:4] + b"\x03" + PEAK_VALUE[5:],
+            struct.pack("<HH", 0x1017, 9) + PEAK_VALUE[4:13],
+        ):
+            for write in (False, True):
+                with self.subTest(unreadable=unreadable, write=write):
+                    self.client.values[0x16] = unreadable
+                    with self.assertRaisesRegex(
+                        device_module.DjiPowerError, "omitted or returned invalid"
+                    ):
+                        if write:
+                            await self.device.set_time_periods([OFF_PEAK])
+                        else:
+                            await self.device.get_time_periods()
+                    self.assertIsNone(self.device.data["time_periods"])
+                    self.assertEqual(self.device.data["key_16"], unreadable.hex())
+                    self.assertFalse(self.client.did_set)
+
+        self.client.values.pop(0x16)
+        with self.assertRaises(device_module.DjiPowerError):
+            await self.device.get_time_periods()
+        self.assertIsNone(self.device.data["key_16"])
+
+    async def test_unreadable_readback_after_a_write_is_kept_for_diagnostics(self):
+        self.client.invalid_after_set = True
+        with self.assertRaises(device_module.DjiPowerError):
+            await self.device.set_time_periods([OFF_PEAK])
+        self.assertTrue(self.client.did_set)
+        self.assertIsNone(self.device.data["time_periods"])
+        self.assertEqual(self.device.data["key_16"], "16000a0001")
+
     async def test_stale_editor_snapshot_rejects_write_without_set(self):
         self.device.data["time_periods"] = []
         with self.assertRaises(device_module.DjiPowerScheduleChangedError):
