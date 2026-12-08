@@ -95,6 +95,12 @@ GRID_TIED_MODES = ("self_consumption", "time_of_use")
 METER_PHASES = {1: "a", 2: "b", 3: "ab", 4: "c", 7: "abc"}
 
 TIME_PERIOD_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+# Type, repetition, weekday mask and start/end times. A DJI Home 1.6.9 row ends
+# here; DJI Home 1.7.5 appends a u32 price, and a station can report more.
+TIME_PERIOD_ROW_SIZE = 10
+# One frame carries the whole list: the DUML length field holds 1023 bytes, of
+# which the frame takes 13 and the Power 1000 cipher's padding up to 16.
+_TIME_PERIODS_MAX_PAYLOAD = 0x03FF - 13 - 16
 
 # DJI Home keeps the backup reserve this far above the discharge limit.
 ENERGY_RESERVE_MARGIN = 5
@@ -797,36 +803,85 @@ def normalize_time_periods(
     return [period for _, period in sorted(canonical, key=lambda item: item[0])]
 
 
+def _parse_time_period_row(row: bytes) -> dict[str, object]:
+    """Decode the ten schedule bytes of a row, ignoring any bytes after them."""
+    if len(row) < TIME_PERIOD_ROW_SIZE:
+        raise ProtocolError("time-period records must contain at least ten bytes")
+    if row[0] not in (1, 2) or row[1] not in (1, 2):
+        raise ProtocolError("time-period record has an unknown type or repetition")
+    mask = int.from_bytes(row[2:6], "little")
+    if row[1] == 1:
+        # Everyday repetition does not consult the weekday mask in the app.
+        days = list(TIME_PERIOD_DAYS)
+    else:
+        if not 1 <= mask <= 0x7F:
+            raise ProtocolError("time-period record has an invalid weekday mask")
+        days = [day for index, day in enumerate(TIME_PERIOD_DAYS) if mask >> index & 1]
+    return {
+        "type": "peak" if row[0] == 1 else "off_peak",
+        "days": days,
+        "start": f"{row[6]:02d}:{row[7]:02d}",
+        "end": f"{row[8]:02d}:{row[9]:02d}",
+    }
+
+
+def _time_period_identity(period: dict[str, object]) -> tuple[object, ...]:
+    """Return the decoded schedule fields that tell one period from another."""
+    return period["type"], tuple(period["days"]), period["start"], period["end"]
+
+
 def parse_time_periods(value: bytes) -> list[dict[str, object]]:
-    """Decode the tariff list with the app's nested-record framing."""
-    periods: list[dict[str, object]] = []
-    for record in parse_tlvs(value, strict=True):
-        # The app binds the row schema through the outer key and ignores the
-        # nested tag on reads. Writes use 0x0016; readback tags can differ.
-        row = record.value
-        if len(row) != 10:
-            raise ProtocolError("time-period records must contain exactly ten bytes")
-        if row[0] not in (1, 2) or row[1] not in (1, 2):
-            raise ProtocolError("time-period record has an unknown type or repetition")
-        mask = int.from_bytes(row[2:6], "little")
-        if row[1] == 1:
-            # Everyday repetition does not consult the weekday mask in the app.
-            days = list(TIME_PERIOD_DAYS)
-        else:
-            if not 1 <= mask <= 0x7F:
-                raise ProtocolError("time-period record has an invalid weekday mask")
-            days = [
-                day for index, day in enumerate(TIME_PERIOD_DAYS) if mask >> index & 1
-            ]
-        periods.append(
-            {
-                "type": "peak" if row[0] == 1 else "off_peak",
-                "days": days,
-                "start": f"{row[6]:02d}:{row[7]:02d}",
-                "end": f"{row[8]:02d}:{row[9]:02d}",
-            }
-        )
+    """Decode the tariff list with the app's nested-record framing.
+
+    The app binds the row schema through the outer key and ignores the nested
+    tag on reads. Writes use 0x0016; readback tags can differ. Like the app,
+    read the schedule fields of a longer row and ignore the bytes after them.
+    """
+    periods = [
+        _parse_time_period_row(record.value)
+        for record in parse_tlvs(value, strict=True)
+    ]
     return normalize_time_periods(periods, allow_overlap=True)
+
+
+def time_period_rows(value: str | bytes) -> list[tuple[tuple[object, ...], bytes]]:
+    """Return the rows of a readable tariff list with their decoded schedules.
+
+    Rows keep the station's order and every byte it reported. A list that
+    ``parse_time_periods`` rejects is rejected here as well.
+    """
+    try:
+        raw = bytes.fromhex(value) if isinstance(value, str) else value
+    except ValueError as error:
+        raise ProtocolError("time-period state is not valid hex") from error
+    rows = [record.value for record in parse_tlvs(raw, strict=True)]
+    periods = [_parse_time_period_row(row) for row in rows]
+    normalize_time_periods(periods, allow_overlap=True)
+    return [
+        (_time_period_identity(period), row)
+        for period, row in zip(periods, rows, strict=True)
+    ]
+
+
+def altered_time_period_rows(
+    written: str | bytes, before: str | bytes, after: str | bytes
+) -> list[tuple[bytes, bytes]]:
+    """Return rows written back as reported that the station now reports otherwise.
+
+    Each pair holds a row of the list read before the write and the row the
+    station reports for the same period after it. A write is confirmed by the
+    decoded schedule, which says nothing about the bytes after the schedule.
+    Ten-byte rows hold nothing after the schedule and are not compared.
+    """
+    reported = set(time_period_rows(before))
+    stored = dict(time_period_rows(after))
+    return [
+        (row, stored[identity])
+        for identity, row in time_period_rows(written)
+        if len(row) > TIME_PERIOD_ROW_SIZE
+        and (identity, row) in reported
+        and stored.get(identity, row) != row
+    ]
 
 
 _CAR_CHARGER_FIELDS = (
@@ -1207,9 +1262,41 @@ def build_recharge_mode_set_payload(
 
 
 def build_time_periods_set_payload(
-    periods: object, *, timestamp_ms: int | None = None
+    periods: object,
+    *,
+    current_value: str | bytes | None = None,
+    row_size: int | None = None,
+    timestamp_ms: int | None = None,
 ) -> bytes:
-    """Replace the complete tariff list using the app's SET row format."""
+    """Replace the complete tariff list using the station's own row length.
+
+    ``current_value`` is the station's fresh list. When its rows all have ten
+    bytes, rows are written as DJI Home 1.6.9 writes them.
+
+    A station can report longer rows. DJI Home 1.7.5 keeps a price after the
+    ten schedule bytes; what else a station stores there is not known, so
+    those bytes are carried and never interpreted:
+
+    - A period the station already reports is written back as the row it
+      reported, byte for byte. Periods are matched by their decoded type, days
+      and times, because editors and automations pass whole schedules without
+      row positions. Of a period the station reports more than once, the first
+      row is used.
+    - Any other period is new or changed. It is written as the ten schedule
+      bytes followed by zero bytes, up to the longest row the station reports.
+    - On a station whose rows all have ten bytes there is nothing to carry:
+      rows are encoded from their fields, as before.
+
+    ``row_size`` is the row length to use when the fresh list has no row to
+    take it from. Without it, such a station gets ten-byte rows.
+    """
+    rows = time_period_rows(current_value) if current_value is not None else []
+    size = max(
+        (len(row) for _, row in rows), default=row_size or TIME_PERIOD_ROW_SIZE
+    )
+    reported: dict[tuple[object, ...], bytes] = {}
+    for identity, row in rows:
+        reported.setdefault(identity, row)
     value = bytearray()
     for period in normalize_time_periods(periods):
         days = period["days"]
@@ -1221,10 +1308,25 @@ def build_time_periods_set_payload(
         row = bytes((1 if period["type"] == "peak" else 2, 1 if mask == 0x7F else 2))
         row += mask.to_bytes(4, "little")
         row += bytes((*divmod(start, 60), *divmod(end, 60)))
-        value += bytes((TIME_PERIODS_KEY, 0, 10, 0)) + row
-    return build_keyed_set_payload(
-        [(TIME_PERIODS_KEY, bytes(value)), _SET_STATE_RULES], timestamp_ms=timestamp_ms
+        kept = reported.get(_time_period_identity(period))
+        if kept is None:
+            row = row.ljust(size, b"\x00")
+        elif size > TIME_PERIOD_ROW_SIZE:
+            row = kept
+        value += TIME_PERIODS_KEY.to_bytes(2, "little")
+        value += len(row).to_bytes(2, "little") + row
+    # Ten-byte rows go with the client rules record of DJI Home 1.6.9, which
+    # writes them. Longer rows go with the record captured with DJI Home 1.7.1:
+    # 1.7.5 sends it with its fourteen-byte rows, which hold a price. No DJI Home
+    # version is known to write rows longer than that. The station's row length
+    # decides, also when no row or only ten-byte rows are written.
+    rules = _SET_STATE_RULES_1_7_1 if size > TIME_PERIOD_ROW_SIZE else _SET_STATE_RULES
+    payload = build_keyed_set_payload(
+        [(TIME_PERIODS_KEY, bytes(value)), rules], timestamp_ms=timestamp_ms
     )
+    if len(payload) > _TIME_PERIODS_MAX_PAYLOAD:
+        raise ProtocolError("time periods do not fit in one write to the station")
+    return payload
 
 
 def build_ac_set_payload(

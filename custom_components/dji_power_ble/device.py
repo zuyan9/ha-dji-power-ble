@@ -50,6 +50,7 @@ from .duml import (
     DumlPacket,
     DumlStream,
     ProtocolError,
+    altered_time_period_rows,
     build_auto_resume_set_payload,
     build_car_charger_set_payload,
     build_charge_limits_set_payload,
@@ -80,6 +81,7 @@ from .duml import (
     parse_report,
     parse_set_ack,
     parse_telemetry,
+    time_period_rows,
     validate_time_periods_mode,
     with_charge_power,
 )
@@ -213,6 +215,9 @@ class DjiPowerDevice:
         self._expansion_refresh_task: asyncio.Task[None] | None = None
         self._disconnecting = False
         self._charge_power_minimum: int | None = None
+        # Row length of the last price-period list that had rows. An empty list
+        # does not show which length the station uses.
+        self._time_period_row_size: int | None = None
         # A recharge power written below the station's minimum, which the station
         # reports as its midpoint, and when a recharge power was last sent.
         self._below_minimum_charge_power: int | None = None
@@ -310,6 +315,12 @@ class DjiPowerDevice:
             else:
                 # Replaced, for example from DJI Home or by a mode change.
                 self._below_minimum_charge_power = None
+        if update.get("time_periods") and isinstance(
+            record := update.get("key_16"), str
+        ):
+            self._time_period_row_size = max(
+                len(row) for _, row in time_period_rows(record)
+            )
         return update
 
     def _merge_data(self, update: dict[str, object]) -> None:
@@ -1200,6 +1211,11 @@ class DjiPowerDevice:
 
     async def _read_time_periods(self) -> list[dict[str, object]]:
         """Require a valid fresh schedule, including an explicit empty list."""
+        return (await self._read_time_period_record())[0]
+
+    async def _read_time_period_record(self) -> tuple[list[dict[str, object]], str]:
+        """Read a valid fresh schedule and the record it was decoded from."""
+        update: dict[str, object] = {}
         try:
             async with asyncio.timeout(DEFAULT_REQUEST_TIMEOUT):
                 update = await self._read_config(
@@ -1213,9 +1229,11 @@ class DjiPowerDevice:
         except (DjiPowerError, BleakError, EOFError, TimeoutError) as error:
             if not self.is_connected:
                 raise DjiPowerDisconnectedError("Bluetooth connection lost") from error
-            self._merge_data({"time_periods": None, "key_16": None})
+            # A record that was read but not understood stays in the diagnostics
+            # download, which is how an owner can show what the station sends.
+            self._merge_data({"time_periods": None, "key_16": update.get("key_16")})
             raise DjiPowerError(str(error)) from error
-        return periods
+        return periods, update["key_16"]
 
     async def get_time_periods(self) -> list[dict[str, object]]:
         """Read a fresh tariff schedule without interrupting a write."""
@@ -1246,7 +1264,7 @@ class DjiPowerDevice:
         except ProtocolError as error:
             raise DjiPowerError(str(error)) from error
         async with self._operation_lock:
-            current = await self._read_time_periods()
+            current, record = await self._read_time_period_record()
             eco_mode = await self._read_eco_mode()
             await self._read_station_rules()
             if not feature_available(self.data, ModelFeature.TARIFF_SCHEDULE):
@@ -1261,16 +1279,56 @@ class DjiPowerDevice:
                 raise DjiPowerScheduleChangedError(
                     "the station's time periods changed while you were editing"
                 )
-            await self._set(
-                build_time_periods_set_payload(requested),
-                (TIME_PERIODS_KEY, RULES_KEY),
+            try:
+                # Rows follow the fresh list: a period it already holds is
+                # written back as reported, and a new one in the same length.
+                # An empty list has no row, so the last length seen is used.
+                payload = build_time_periods_set_payload(
+                    requested,
+                    current_value=record,
+                    row_size=self._time_period_row_size,
+                )
+            except ProtocolError as error:
+                raise DjiPowerError(str(error)) from error
+            sent = parse_keyed_values(payload)
+            _LOGGER.debug(
+                "Writing time periods: station rows of %s bytes, written rows of %s "
+                "bytes, client rules %s",
+                [len(row) for _, row in time_period_rows(record)],
+                [len(row) for _, row in time_period_rows(sent[TIME_PERIODS_KEY])],
+                sent[RULES_KEY][2:].decode("ascii", "replace"),
             )
+            await self._set(payload, (TIME_PERIODS_KEY, RULES_KEY))
             for attempt in range(READBACK_RETRIES + 1):
                 if attempt:
                     await asyncio.sleep(READBACK_RETRY_INTERVAL)
-                if await self._read_time_periods() == requested:
+                reported, stored = await self._read_time_period_record()
+                if reported == requested:
+                    self._warn_of_altered_time_period_rows(payload, record, stored)
                     return
             raise DjiPowerError("station did not report the requested time periods")
+
+    @staticmethod
+    def _warn_of_altered_time_period_rows(
+        payload: bytes, before: str, after: str
+    ) -> None:
+        """Log rows of unchanged periods that the station no longer reports alike.
+
+        The schedule itself is saved and confirmed at this point, so the write
+        does not fail: writing it again would send nothing, and the bytes after
+        the schedule, such as a price, can only be set in DJI Home.
+        """
+        altered = altered_time_period_rows(
+            parse_keyed_values(payload)[TIME_PERIODS_KEY], before, after
+        )
+        if altered:
+            _LOGGER.warning(
+                "Time periods were saved, but the station now reports %d unchanged "
+                "period(s) with other data than before; check their prices in DJI "
+                "Home: %s",
+                len(altered),
+                ", ".join(f"{old.hex()} is now {new.hex()}" for old, new in altered),
+            )
 
     async def _set(
         self,

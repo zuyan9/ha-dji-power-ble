@@ -262,6 +262,33 @@ class ProtocolDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(result["state"], {"key_18": None})
 
+    async def test_unreadable_price_period_record_is_exported_as_read(self) -> None:
+        # Synthetic rows that the schedule decoder rejects: an unknown type, and
+        # fewer than the ten schedule bytes. Rows hold times and prices only.
+        for row in (
+            bytes.fromhex("03017f000000110014003075000001"),
+            bytes.fromhex("01017f0000001100"),
+        ):
+            with self.subTest(row=row):
+                value = record(0x1017, row)
+                state = duml.parse_telemetry(
+                    duml.build_keyed_set_payload([(duml.TIME_PERIODS_KEY, value)])
+                )
+                self.assertEqual(state, {"key_16": value.hex(), "time_periods": None})
+                entry = types.SimpleNamespace(entry_id="station", data={}, options={})
+                coordinator = types.SimpleNamespace(
+                    data=state, device=types.SimpleNamespace(is_connected=True)
+                )
+                hass = types.SimpleNamespace(
+                    data={"dji_power_ble": {entry.entry_id: coordinator}}
+                )
+                result = await diagnostics.async_get_config_entry_diagnostics(
+                    hass, entry
+                )
+                self.assertEqual(
+                    result["state"], {"key_16": value.hex(), "time_periods": None}
+                )
+
     async def test_redacts_parallel_and_accessory_records_but_keeps_inputs(
         self,
     ) -> None:
