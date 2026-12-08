@@ -708,8 +708,18 @@ class DjiPowerDevice:
                         "Could not retain local Bluetooth link; closing the connection"
                     )
             # Bleak stops notifications as part of disconnecting.
-            with contextlib.suppress(BleakError):
+            try:
                 await client.disconnect()
+            except BleakError:
+                pass
+            except Exception as error:
+                # The client is already dropped. A failed close must not fail
+                # the unload, but the link may still be open.
+                _LOGGER.warning(
+                    "%s: closing the Bluetooth connection failed: %r",
+                    self.address,
+                    error,
+                )
         finally:
             if not retained:
                 self._release_connection_slot()
@@ -873,6 +883,9 @@ class DjiPowerDevice:
                     await self._refresh_accessory_config()
         except DjiPowerDisconnectedError:
             return
+        except Exception:
+            # disconnect() awaits this task; a kept error would fail the unload.
+            _LOGGER.exception("%s: background refresh stopped", self.address)
 
     async def _refresh_accessory_config(self) -> None:
         """Discover attached controls without making optional failures fatal."""
