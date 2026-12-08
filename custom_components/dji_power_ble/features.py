@@ -77,6 +77,7 @@ def feature_available(data: dict, feature: ModelFeature) -> bool:
     if feature == ModelFeature.LIGHT_CONTROLS:
         return parse_light(data.get("key_1b")) is not None
     if feature == ModelFeature.LOW_BATTERY_ALARM:
+        # DJI Home needs only the record's `available` byte, no station rule.
         return parse_low_battery_alarm(data.get("key_21")) is not None
     if feature == ModelFeature.DISPLAY_SETTINGS:
         return isinstance(data.get("display_settings"), dict)

@@ -127,6 +127,26 @@ class FeatureCapabilityTests(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertFalse(features.feature_available(data | change, feature))
 
+    def test_low_battery_alarm_requires_an_available_record_and_no_rule(self):
+        feature = features.ModelFeature.LOW_BATTERY_ALARM
+        # Available with the alarm on or off, as a Power 1000 Mini reports it.
+        for record in ("010105", "010205"):
+            for rules in (None, [], [8, 11]):
+                with self.subTest(record=record, rules=rules):
+                    self.assertTrue(features.feature_available(
+                        {"key_21": record, "station_rules": rules}, feature
+                    ))
+        for record in (
+            None, "", "0101", "01010500",
+            "000205",  # Reported, but marked unavailable.
+            "010005", "010305",  # Unknown switch values.
+        ):
+            with self.subTest(record=record):
+                self.assertFalse(
+                    features.feature_available({"key_21": record}, feature)
+                )
+        self.assertFalse(features.feature_available({}, feature))
+
     def test_eco_availability_clears_on_short_record_and_survives_unrelated_data(self):
         for value, expected in (
             (b"\x01" + SYNTHETIC_ECO_MODE[1:], True),

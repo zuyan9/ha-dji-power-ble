@@ -2004,13 +2004,15 @@ def build_light_set_payload(
 
 
 def parse_low_battery_alarm(value: str | bytes | None) -> bool | None:
-    """Return whether the low-battery alarm is on (0x21 byte 1: 1 on, 2 off).
+    """Return whether the low-battery alarm is on, from the 0x21 record.
 
-    Byte 2 is the alarm margin: it sounds at the discharge limit plus that many
-    percent (5 on the Power 1000 Mini). It is not written.
+    Its three bytes are `available`, the switch (1 on, 2 off) and the margin: the
+    alarm sounds at the discharge limit plus that many percent (5 on the Power
+    1000 Mini). DJI Home offers the setting only while `available` is 1, so any
+    other record is not offered here either. The margin is kept as reported.
     """
     raw = _record_bytes(value)
-    if raw is None or len(raw) != 3 or raw[1] not in (1, 2):
+    if raw is None or len(raw) != 3 or raw[0] != 1 or raw[1] not in (1, 2):
         return None
     return raw[1] == 1
 
@@ -2020,7 +2022,7 @@ def build_low_battery_alarm_set_payload(
 ) -> bytes:
     """Switch the low-battery alarm, keeping the other two bytes."""
     if parse_low_battery_alarm(current) is None:
-        raise ProtocolError("the station did not report a low-battery alarm setting")
+        raise ProtocolError("the station does not offer a low-battery alarm setting")
     raw = bytearray(_record_bytes(current))
     raw[1] = 1 if enabled else 2
     return build_keyed_set_payload(
