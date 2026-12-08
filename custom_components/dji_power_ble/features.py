@@ -8,6 +8,7 @@ from .duml import (
     ENERGY_SAVER_RULE,
     GRID_TIED_MODES,
     GRID_TIED_RULE,
+    LIGHT_RULE,
     MODEL_NAMES,
     PORT_SWITCH_RULE,
     RECHARGE_MODE_RULE,
@@ -75,7 +76,10 @@ def station_rule_enabled(data: dict, rule: int) -> bool:
 def feature_available(data: dict, feature: ModelFeature) -> bool:
     """Apply the known record and station-rule gates for an optional feature."""
     if feature == ModelFeature.LIGHT_CONTROLS:
-        return parse_light(data.get("key_1b")) is not None
+        return (
+            station_rule_enabled(data, LIGHT_RULE)
+            and parse_light(data.get("key_1b")) is not None
+        )
     if feature == ModelFeature.LOW_BATTERY_ALARM:
         # DJI Home needs only the record's `available` byte, no station rule.
         return parse_low_battery_alarm(data.get("key_21")) is not None

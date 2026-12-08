@@ -163,7 +163,7 @@ The integration decodes these fields:
 | `0x06` | Energy storage | Backup reserve availability, switch, and level |
 | `0x0C` | Display | Display (screen) timeout |
 | `0x0D` | Power switch | AC, SDC, USB and car-outlet states |
-| `0x0E` | Rules | Station rule numbers (diagnostics); Auto car-charger layout (rule 0); Energy Saver page, grid-tied modes and Auto Resume (rules 5, 6, 17); recharge speed (rule 8); SDC/USB switches (rule 11); port SET scope (rule 21) |
+| `0x0E` | Rules | Station rule numbers (diagnostics); Auto car-charger layout (rule 0); Energy Saver page, grid-tied modes and Auto Resume (rules 5, 6, 17); light (rule 7); recharge speed (rule 8); SDC/USB switches (rule 11); port SET scope (rule 21) |
 | `0x15` | Timezone | UTC offset in minutes |
 | `0x18` | Eco mode | Energy Saver mode, Scheduled Periods switches and off-peak charging power, power adjustment, manual recharge/discharge watts, meter phase, Auto Resume |
 | `0x1B` | Light | Light mode, brightness, and brightness range |
@@ -217,10 +217,9 @@ in four bytes: a u8 mode (`1` off, `2` on, `3` SOS), the highest and the lowest
 brightness the station reports, and the current brightness. A Power 1000 Mini
 reports a range of 10 to 100.
 
-The **Light** entity is offered on the Power 1000 Mini once it reports a valid
-record: a known mode, a lowest brightness under the highest, and a brightness
-between the two. Its brightness covers the reported range, and SOS is its only
-effect.
+The **Light** entity needs station rule 7 and a valid record: a known mode, a
+lowest brightness under the highest, and a brightness between the two. Its
+brightness covers the reported range, and SOS is its only effect.
 
 Writes use `0x63` with the full `0x1B` record and the DJI Home 1.6.9 client rules
 record. The integration takes the record from a fresh read, changes the mode and

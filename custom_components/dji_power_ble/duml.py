@@ -84,6 +84,8 @@ ENERGY_SAVER_RULE = 5
 GRID_TIED_RULE = 6
 AUTO_RESUME_RULE = 17
 RECHARGE_MODE_RULE = 8
+# Station rule with which DJI Home offers its Emergency Lighting card.
+LIGHT_RULE = 7
 
 # Eco `mode` 1 and 2, then `mode` 3 with `grid_mode` 2 or 3.
 ENERGY_SAVER_MODES = ("disabled", "scheduled", "self_consumption", "time_of_use")

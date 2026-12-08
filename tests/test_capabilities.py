@@ -127,6 +127,25 @@ class FeatureCapabilityTests(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertFalse(features.feature_available(data | change, feature))
 
+    def test_light_requires_rule_7_and_a_valid_record(self):
+        # Off at full brightness, and the rules, as a Power 1000 Mini reports them.
+        data = {
+            "key_1b": "01640a64",
+            "station_rules": [
+                0, 1, 2, 3, 7, 8, 9, 11, 12, 13, 14, 16, 19, 20, 21, 22, 23,
+            ],
+        }
+        feature = features.ModelFeature.LIGHT_CONTROLS
+        self.assertTrue(features.feature_available(data, feature))
+        for change in (
+            {"station_rules": [8]}, {"station_rules": None}, {"key_1b": None},
+            {"key_1b": "01640a"},  # Three bytes.
+            {"key_1b": "04640a64"},  # Unknown mode.
+            {"key_1b": "01640a09"},  # Brightness below its minimum.
+        ):
+            with self.subTest(change=change):
+                self.assertFalse(features.feature_available(data | change, feature))
+
     def test_low_battery_alarm_requires_an_available_record_and_no_rule(self):
         feature = features.ModelFeature.LOW_BATTERY_ALARM
         # Available with the alarm on or off, as a Power 1000 Mini reports it.

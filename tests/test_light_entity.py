@@ -22,6 +22,8 @@ COMPONENT = Path(__file__).parents[1] / "custom_components" / "dji_power_ble"
 PACKAGE = "_dji_power_light_tests"
 # A Power 1000 Mini's records: mode, brightness maximum, minimum, brightness.
 OFF, ON, DIM, SOS = "01640a64", "02640a64", "02640a35", "03640a64"
+# The station rules a Power 1000 Mini reported.
+MINI_RULES = [0, 1, 2, 3, 7, 8, 9, 11, 12, 13, 14, 16, 19, 20, 21, 22, 23]
 
 
 def _scale(source: tuple[int, int], target: tuple[int, int], value: float) -> float:
@@ -106,15 +108,15 @@ class LightEntityTests(unittest.IsolatedAsyncioTestCase):
         )
         await light.async_setup_entry(hass, entry, self.entities.extend)
 
-    def publish(self, record: str | None = None) -> None:
-        self.coordinator.data = {"key_1b": record}
+    def publish(self, record: str | None = None, rules: object = MINI_RULES) -> None:
+        self.coordinator.data = {"key_1b": record, "station_rules": rules}
         for listener in self.listeners:
             listener()
 
-    def test_light_appears_once_a_valid_record_is_reported(self) -> None:
-        for record in (None, "02640a"):
-            with self.subTest(record=record):
-                self.publish(record)
+    def test_light_appears_once_rule_7_and_a_record_are_reported(self) -> None:
+        for record, rules in ((OFF, None), (OFF, [8, 11]), (None, [7])):
+            with self.subTest(record=record, rules=rules):
+                self.publish(record, rules)
                 self.assertEqual(self.entities, [])
         self.publish(OFF)
         self.assertEqual(
@@ -128,20 +130,25 @@ class LightEntityTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(entity.is_on, True)
         self.assertEqual(len(self.entities), 1)
 
-    async def test_only_the_power_1000_mini_gets_a_light(self) -> None:
-        for model in ("DJI Power 1000 V2", "DJI Power 2000", "DJI Power"):
+    async def test_station_data_offers_the_light_on_every_known_model(self) -> None:
+        for model in ("DJI Power 1000 V2", "DJI Power 2000"):
             with self.subTest(model=model):
                 await self.setup_model(model)
-                self.assertEqual(self.listeners, [])
-                self.publish(ON)
-                self.assertEqual(self.entities, [])
+                self.publish(ON, [7])
+                self.assertEqual(len(self.entities), 1)
+        await self.setup_model("DJI Power")
+        self.assertEqual(self.listeners, [])
+        self.publish(ON, [7])
+        self.assertEqual(self.entities, [])
 
-    def test_missing_record_or_lost_connection_is_unavailable(self) -> None:
+    def test_missing_rule_record_or_connection_is_unavailable(self) -> None:
         self.publish(ON)
         entity = self.entities[0]
-        for record in (None, "02640a"):
-            with self.subTest(record=record):
-                self.publish(record)
+        for record, rules in (
+            (ON, None), (ON, [8]), (None, MINI_RULES), ("02640a", MINI_RULES),
+        ):
+            with self.subTest(record=record, rules=rules):
+                self.publish(record, rules)
                 self.assertFalse(entity.available)
         self.publish(ON)
         self.assertTrue(entity.available)
