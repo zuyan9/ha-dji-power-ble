@@ -64,8 +64,8 @@ RULES_KEY = 0x0E
 TIME_PERIODS_KEY = 0x16
 ECO_MODE_KEY = 0x18
 LIGHT_KEY = 0x1B
-LOW_BATTERY_ALARM_KEY = 0x21
 RECHARGE_MODE_KEY = 0x1E
+LOW_BATTERY_ALARM_KEY = 0x21
 
 # DJI Home requests these optional configuration keys on every station model.
 APP_DISCOVERY_KEYS = (
@@ -84,6 +84,8 @@ ENERGY_SAVER_RULE = 5
 GRID_TIED_RULE = 6
 AUTO_RESUME_RULE = 17
 RECHARGE_MODE_RULE = 8
+# Station rule with which DJI Home offers its Emergency Lighting card.
+LIGHT_RULE = 7
 
 # Eco `mode` 1 and 2, then `mode` 3 with `grid_mode` 2 or 3.
 ENERGY_SAVER_MODES = ("disabled", "scheduled", "self_consumption", "time_of_use")
@@ -1987,7 +1989,9 @@ def build_light_set_payload(
         raise ProtocolError("the station did not report a light setting")
     if mode is not None and mode not in LIGHT_MODES:
         raise ProtocolError("light mode must be off, on or SOS")
-    if brightness is not None and not light["minimum"] <= brightness <= light["maximum"]:
+    if brightness is not None and not (
+        light["minimum"] <= brightness <= light["maximum"]
+    ):
         raise ProtocolError(
             f"light brightness must be {light['minimum']}-{light['maximum']}"
         )
@@ -2002,13 +2006,15 @@ def build_light_set_payload(
 
 
 def parse_low_battery_alarm(value: str | bytes | None) -> bool | None:
-    """Return whether the low-battery alarm is on (0x21 byte 1: 1 on, 2 off).
+    """Return whether the low-battery alarm is on, from the 0x21 record.
 
-    Byte 2 is the alarm margin: it sounds at the discharge limit plus that many
-    percent (5 on the Power 1000 Mini). It is not written.
+    Its three bytes are `available`, the switch (1 on, 2 off) and the margin: the
+    alarm sounds at the discharge limit plus that many percent (5 on the Power
+    1000 Mini). DJI Home offers the setting only while `available` is 1, so any
+    other record is not offered here either. The margin is kept as reported.
     """
     raw = _record_bytes(value)
-    if raw is None or len(raw) != 3 or raw[1] not in (1, 2):
+    if raw is None or len(raw) != 3 or raw[0] != 1 or raw[1] not in (1, 2):
         return None
     return raw[1] == 1
 
@@ -2018,7 +2024,7 @@ def build_low_battery_alarm_set_payload(
 ) -> bytes:
     """Switch the low-battery alarm, keeping the other two bytes."""
     if parse_low_battery_alarm(current) is None:
-        raise ProtocolError("the station did not report a low-battery alarm setting")
+        raise ProtocolError("the station does not offer a low-battery alarm setting")
     raw = bytearray(_record_bytes(current))
     raw[1] = 1 if enabled else 2
     return build_keyed_set_payload(

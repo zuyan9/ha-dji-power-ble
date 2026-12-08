@@ -127,6 +127,45 @@ class FeatureCapabilityTests(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertFalse(features.feature_available(data | change, feature))
 
+    def test_light_requires_rule_7_and_a_valid_record(self):
+        # Off at full brightness, and the rules, as a Power 1000 Mini reports them.
+        data = {
+            "key_1b": "01640a64",
+            "station_rules": [
+                0, 1, 2, 3, 7, 8, 9, 11, 12, 13, 14, 16, 19, 20, 21, 22, 23,
+            ],
+        }
+        feature = features.ModelFeature.LIGHT_CONTROLS
+        self.assertTrue(features.feature_available(data, feature))
+        for change in (
+            {"station_rules": [8]}, {"station_rules": None}, {"key_1b": None},
+            {"key_1b": "01640a"},  # Three bytes.
+            {"key_1b": "04640a64"},  # Unknown mode.
+            {"key_1b": "01640a09"},  # Brightness below its minimum.
+        ):
+            with self.subTest(change=change):
+                self.assertFalse(features.feature_available(data | change, feature))
+
+    def test_low_battery_alarm_requires_an_available_record_and_no_rule(self):
+        feature = features.ModelFeature.LOW_BATTERY_ALARM
+        # Available with the alarm on or off, as a Power 1000 Mini reports it.
+        for record in ("010105", "010205"):
+            for rules in (None, [], [8, 11]):
+                with self.subTest(record=record, rules=rules):
+                    self.assertTrue(features.feature_available(
+                        {"key_21": record, "station_rules": rules}, feature
+                    ))
+        for record in (
+            None, "", "0101", "01010500",
+            "000205",  # Reported, but marked unavailable.
+            "010005", "010305",  # Unknown switch values.
+        ):
+            with self.subTest(record=record):
+                self.assertFalse(
+                    features.feature_available({"key_21": record}, feature)
+                )
+        self.assertFalse(features.feature_available({}, feature))
+
     def test_eco_availability_clears_on_short_record_and_survives_unrelated_data(self):
         for value, expected in (
             (b"\x01" + SYNTHETIC_ECO_MODE[1:], True),

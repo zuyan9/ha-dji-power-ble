@@ -163,10 +163,12 @@ The integration decodes these fields:
 | `0x06` | Energy storage | Backup reserve availability, switch, and level |
 | `0x0C` | Display | Display (screen) timeout |
 | `0x0D` | Power switch | AC, SDC, USB and car-outlet states |
-| `0x0E` | Rules | Station rule numbers (diagnostics); Auto car-charger layout (rule 0); Energy Saver page, grid-tied modes and Auto Resume (rules 5, 6, 17); recharge speed (rule 8); SDC/USB switches (rule 11); port SET scope (rule 21) |
+| `0x0E` | Rules | Station rule numbers (diagnostics); Auto car-charger layout (rule 0); Energy Saver page, grid-tied modes and Auto Resume (rules 5, 6, 17); light (rule 7); recharge speed (rule 8); SDC/USB switches (rule 11); port SET scope (rule 21) |
 | `0x15` | Timezone | UTC offset in minutes |
 | `0x18` | Eco mode | Energy Saver mode, Scheduled Periods switches and off-peak charging power, power adjustment, manual recharge/discharge watts, meter phase, Auto Resume |
+| `0x1B` | Light | Light mode, brightness, and brightness range |
 | `0x1E` | AC recharge speeds | Offered recharge speeds and the selected one |
+| `0x21` | Low battery alarm | Alarm switch |
 
 Raw keyed values are retained internally as `key_XX` hexadecimal state. Downloaded
 diagnostics redact records containing known private identifiers, including expansion
@@ -207,6 +209,43 @@ record. The integration takes the list from a fresh read, sets the switch to `1`
 the chosen speed and `2` on the others, and keeps every other byte as reported,
 including the child tags. It sends nothing when that speed is already selected, and
 verifies the selection with a read.
+
+### Light
+
+Key `0x1B` holds the station's light, which DJI Home shows as Emergency Lighting,
+in four bytes: a u8 mode (`1` off, `2` on, `3` SOS), the highest and the lowest
+brightness the station reports, and the current brightness. A Power 1000 Mini
+reports a range of 10 to 100.
+
+The **Light** entity needs station rule 7 and a valid record: a known mode, a
+lowest brightness under the highest, and a brightness between the two. Its
+brightness covers the reported range, and SOS is its only effect.
+
+Writes use `0x63` with the full `0x1B` record and the DJI Home 1.6.9 client rules
+record. The integration takes the record from a fresh read, changes the mode and
+the brightness, and keeps the reported range. Turning the light on or changing its
+brightness writes mode `2` unless the SOS effect is requested, so a brightness
+change ends SOS. It sends nothing when the record already holds the request, and
+verifies the change with a read.
+
+### Low battery alarm
+
+Key `0x21` holds three bytes: a u8 `available` flag, a u8 switch that is `1` when
+the alarm is on and `2` when it is off, and a u8 margin in percent. The station
+sounds its alarm when the battery falls to the discharge limit plus the margin. A
+Power 1000 Mini reports a margin of 5, so a 10% discharge limit gives an alarm at
+15%.
+
+The **Low battery alarm** switch needs a three-byte record whose `available` flag
+is `1` and whose switch is `1` or `2`. DJI Home offers the setting on the same
+`available` flag, and no station rule is involved. A station that omits the record,
+or marks it unavailable, gets no switch. The record is read after each connection
+and after each write, and follows any settings push that carries it.
+
+Writes use `0x63` with the three-byte record and the DJI Home 1.6.9 client rules
+record. The integration takes the record from a fresh read, changes only the switch,
+and keeps the other two bytes as reported. It sends nothing when the alarm already
+has the requested state, and verifies the change with a read.
 
 ### Base information
 

@@ -34,6 +34,10 @@ used only during setup to retrieve the device's local credential.
   - Discharge and recharge limit
   - [AC recharge speed](docs/protocol.md#recharge-speed) (e.g. 500 W / 1000 W) on
     stations that report it, such as the Power 1000 Mini
+  - [Light](docs/protocol.md#light) with brightness and the SOS effect, on stations
+    that report it, such as the Power 1000 Mini
+  - [Low battery alarm](docs/protocol.md#low-battery-alarm) on stations that offer
+    it, such as the Power 1000 Mini
   - Solar accessory [custom backup reserve level](docs/backup-reserve.md)
   - SDC accessory [info and controls](docs/accessory-controls.md)
   - Device, screen, and AC output [timeouts](docs/protocol.md#display) on the

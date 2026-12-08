@@ -31,13 +31,20 @@ class LightTests(unittest.TestCase):
         self.assertEqual(duml.parse_light("02640a35")["brightness"], 0x35)
 
     def test_rejects_bad_records(self) -> None:
-        for bad in (None, "", "zz", "01640a", "00640a64", "04640a64", "01640a05", "01640a65"):
+        for bad in (
+            None, "", "zz", "01640a", "00640a64", "04640a64", "01640a05", "01640a65",
+        ):
             self.assertIsNone(duml.parse_light(bad), bad)
 
     def test_build(self) -> None:
-        self.assertEqual(written(duml.build_light_set_payload("01640a64", mode=2)), "02640a64")
-        self.assertEqual(written(duml.build_light_set_payload("02640a64", mode=3)), "03640a64")
-        self.assertEqual(written(duml.build_light_set_payload("02640a64", brightness=53)), "02640a35")
+        for current, change, expected in (
+            ("01640a64", {"mode": 2}, "02640a64"),
+            ("02640a64", {"mode": 3}, "03640a64"),
+            ("02640a64", {"brightness": 53}, "02640a35"),
+        ):
+            with self.subTest(change=change):
+                payload = duml.build_light_set_payload(current, **change)
+                self.assertEqual(written(payload), expected)
         for kwargs in ({"mode": 4}, {"brightness": 9}, {"brightness": 101}):
             with self.assertRaises(duml.ProtocolError):
                 duml.build_light_set_payload("02640a64", **kwargs)

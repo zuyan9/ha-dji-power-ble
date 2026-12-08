@@ -27,8 +27,6 @@ from .duml import (
     DISPLAY_SETTING_OPTIONS,
     DISPLAY_SETTINGS_KEY,
     ECO_MODE_KEY,
-    LIGHT_KEY,
-    LOW_BATTERY_ALARM_KEY,
     ENERGY_STORAGE_KEY,
     EXPANSION_BATTERIES_KEY,
     GATT_LAYOUTS,
@@ -36,6 +34,8 @@ from .duml import (
     GRID_TIED_MODES,
     GRID_TIED_RULE,
     HMS_COMMAND,
+    LIGHT_KEY,
+    LOW_BATTERY_ALARM_KEY,
     POWER_1000_ENCRYPTION_TYPE,
     POWER_COMMAND_SET,
     POWER_DESTINATION,
@@ -51,8 +51,6 @@ from .duml import (
     DumlStream,
     ProtocolError,
     build_auto_resume_set_payload,
-    build_light_set_payload,
-    build_low_battery_alarm_set_payload,
     build_car_charger_set_payload,
     build_charge_limits_set_payload,
     build_charge_power_set_payload,
@@ -61,6 +59,8 @@ from .duml import (
     build_energy_reserve_set_payload,
     build_energy_saver_mode_set_payload,
     build_keyed_set_payload,
+    build_light_set_payload,
+    build_low_battery_alarm_set_payload,
     build_off_peak_charge_power_set_payload,
     build_port_switch_set_payload,
     build_power_adjustment_set_payload,
@@ -1508,13 +1508,18 @@ class DjiPowerDevice:
                 expected["key_06"] = written[ENERGY_STORAGE_KEY].hex()
             await self._wait_for_charge_limits(expected)
 
-    async def _write_setting(self, key: int, build, matches) -> None:
-        """Rewrite one settings record from a fresh read and confirm it by re-reading."""
+    async def _write_setting(
+        self,
+        key: int,
+        build: Callable[[object], bytes],
+        matches: Callable[[object], bool],
+    ) -> None:
+        """Rewrite one settings record from a fresh read and confirm it by reading."""
         name = f"key_{key:02x}"
         async with self._operation_lock:
             try:
-                async with asyncio.timeout(DEFAULT_REQUEST_TIMEOUT):
-                    update = await self._read_config(key, require_complete=True)
+                # The request's own timeout reports an unanswered read as an error.
+                update = await self._read_config(key, require_complete=True)
                 payload = build(update.get(name))
             except ProtocolError as error:
                 raise DjiPowerError(str(error)) from error
