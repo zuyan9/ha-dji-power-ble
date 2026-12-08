@@ -90,10 +90,14 @@ class DjiPowerLight(DjiPowerEntity, LightEntity):
             raise ServiceValidationError("the light only supports the SOS effect")
         brightness = None
         if ATTR_BRIGHTNESS in kwargs:
-            brightness = round(
-                brightness_to_value(
-                    (light["minimum"], light["maximum"]), kwargs[ATTR_BRIGHTNESS]
-                )
+            # Home Assistant's lowest brightness scales to just below the minimum.
+            brightness = max(
+                light["minimum"],
+                round(
+                    brightness_to_value(
+                        (light["minimum"], light["maximum"]), kwargs[ATTR_BRIGHTNESS]
+                    )
+                ),
             )
         await self.coordinator.async_set_light(
             mode=MODE_SOS if effect == EFFECT_SOS else MODE_ON,
