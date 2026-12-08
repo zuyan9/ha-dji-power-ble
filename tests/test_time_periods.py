@@ -687,6 +687,96 @@ class LongTimePeriodRowTests(unittest.TestCase):
                     duml.parse_telemetry(second)["time_periods"], self.PERIODS
                 )
 
+    def test_rows_written_back_are_compared_with_the_readback(self) -> None:
+        added = period("12:00", "13:00", days=["sat"])
+        for size, (peak, off_peak) in self.TAILS.items():
+            before = self.station(size)
+            written = duml.parse_keyed_values(
+                duml.build_time_periods_set_payload(
+                    [*self.PERIODS, added], current_value=before
+                )
+            )[duml.TIME_PERIODS_KEY]
+            rows = [item.value for item in duml.parse_tlvs(written, strict=True)]
+            # The station reports what was written, under its own row tag.
+            same = b"".join(record(0x1017, row) for row in rows)
+            # It stores bytes of its own with the added period.
+            filled = same[: len(same) - size] + self.SATURDAY_OFF_PEAK.ljust(
+                size, b"\x07"
+            )
+            # It dropped what it held after the schedule of every row.
+            cleared = b"".join(
+                record(0x1017, row[:10].ljust(size, b"\x00")) for row in rows
+            )
+            # It dropped the last byte of the off-peak row.
+            shorter = same.replace(
+                record(0x1017, self.OFF_PEAK + off_peak),
+                record(0x1017, (self.OFF_PEAK + off_peak)[: max(size - 1, 10)]),
+            )
+            lost = [
+                (self.PEAK + peak, self.PEAK + bytes(size - 10)),
+                (self.OFF_PEAK + off_peak, self.OFF_PEAK + bytes(size - 10)),
+            ]
+            cut = [(self.OFF_PEAK + off_peak, (self.OFF_PEAK + off_peak)[:-1])]
+            for name, after, altered in (
+                ("same", same, []),
+                ("filled", filled, []),
+                ("cleared", cleared, lost),
+                ("shorter", shorter, cut),
+            ):
+                with self.subTest(size=size, after=name):
+                    # A ten-byte row has nothing after its schedule to compare.
+                    self.assertEqual(
+                        duml.altered_time_period_rows(written, before, after),
+                        altered if size > 10 else [],
+                    )
+            # The device passes the records as the hex text it keeps.
+            self.assertEqual(
+                duml.altered_time_period_rows(written, before.hex(), cleared.hex()),
+                lost if size > 10 else [],
+            )
+
+    def test_only_the_written_row_of_a_period_reported_twice_is_compared(self) -> None:
+        first = self.OFF_PEAK + bytes.fromhex("0100000001")
+        second = self.OFF_PEAK + bytes.fromhex("0200000001")
+        before = record(0x1017, first) + record(0x1017, second)
+        written = record(0x0016, first)
+        self.assertEqual(duml.altered_time_period_rows(written, before, written), [])
+        self.assertEqual(
+            duml.altered_time_period_rows(written, before, record(0x1017, second)),
+            [(first, second)],
+        )
+
+    def test_row_that_reads_back_longer_is_reported(self) -> None:
+        row = self.OFF_PEAK + self.TAILS[14][1]
+        written, before = record(0x0016, row), record(0x1017, row)
+        self.assertEqual(
+            duml.altered_time_period_rows(
+                written, before, record(0x1017, row + b"\x01")
+            ),
+            [(row, row + b"\x01")],
+        )
+
+    def test_ten_byte_rows_and_missing_periods_are_not_reported(self) -> None:
+        # The station stores the everyday row as weekly on all seven days.
+        weekly = self.OFF_PEAK[:1] + b"\x02" + self.OFF_PEAK[2:]
+        self.assertEqual(
+            duml.altered_time_period_rows(
+                record(0x0016, self.OFF_PEAK),
+                record(0x1017, self.OFF_PEAK),
+                record(0x1017, weekly),
+            ),
+            [],
+        )
+        # Callers compare a confirmed readback; a period missing from it is not
+        # an altered row.
+        row = self.OFF_PEAK + self.TAILS[15][1]
+        self.assertEqual(
+            duml.altered_time_period_rows(
+                record(0x0016, row), record(0x1017, row), b""
+            ),
+            [],
+        )
+
     def test_unreadable_station_list_is_rejected(self) -> None:
         for current in (
             "zz",

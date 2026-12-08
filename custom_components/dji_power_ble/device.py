@@ -50,6 +50,7 @@ from .duml import (
     DumlPacket,
     DumlStream,
     ProtocolError,
+    altered_time_period_rows,
     build_auto_resume_set_payload,
     build_car_charger_set_payload,
     build_charge_limits_set_payload,
@@ -1290,9 +1291,33 @@ class DjiPowerDevice:
             for attempt in range(READBACK_RETRIES + 1):
                 if attempt:
                     await asyncio.sleep(READBACK_RETRY_INTERVAL)
-                if await self._read_time_periods() == requested:
+                reported, stored = await self._read_time_period_record()
+                if reported == requested:
+                    self._warn_of_altered_time_period_rows(payload, record, stored)
                     return
             raise DjiPowerError("station did not report the requested time periods")
+
+    @staticmethod
+    def _warn_of_altered_time_period_rows(
+        payload: bytes, before: str, after: str
+    ) -> None:
+        """Log rows of unchanged periods that the station no longer reports alike.
+
+        The schedule itself is saved and confirmed at this point, so the write
+        does not fail: writing it again would send nothing, and the bytes after
+        the schedule, such as a price, can only be set in DJI Home.
+        """
+        altered = altered_time_period_rows(
+            parse_keyed_values(payload)[TIME_PERIODS_KEY], before, after
+        )
+        if altered:
+            _LOGGER.warning(
+                "Time periods were saved, but the station now reports %d unchanged "
+                "period(s) with other data than before; check their prices in DJI "
+                "Home: %s",
+                len(altered),
+                ", ".join(f"{old.hex()} is now {new.hex()}" for old, new in altered),
+            )
 
     async def _set(
         self,

@@ -863,6 +863,27 @@ def time_period_rows(value: str | bytes) -> list[tuple[tuple[object, ...], bytes
     ]
 
 
+def altered_time_period_rows(
+    written: str | bytes, before: str | bytes, after: str | bytes
+) -> list[tuple[bytes, bytes]]:
+    """Return rows written back as reported that the station now reports otherwise.
+
+    Each pair holds a row of the list read before the write and the row the
+    station reports for the same period after it. A write is confirmed by the
+    decoded schedule, which says nothing about the bytes after the schedule.
+    Ten-byte rows hold nothing after the schedule and are not compared.
+    """
+    reported = set(time_period_rows(before))
+    stored = dict(time_period_rows(after))
+    return [
+        (row, stored[identity])
+        for identity, row in time_period_rows(written)
+        if len(row) > TIME_PERIOD_ROW_SIZE
+        and (identity, row) in reported
+        and stored.get(identity, row) != row
+    ]
+
+
 _CAR_CHARGER_FIELDS = (
     "p_from_car",
     "p_to_car",

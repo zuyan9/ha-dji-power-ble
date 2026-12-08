@@ -865,6 +865,108 @@ class LongRowDeviceTests(unittest.IsolatedAsyncioTestCase):
                     duml.normalize_time_periods([PEAK]),
                 )
 
+    async def test_altered_row_of_an_unchanged_period_is_logged_without_failing(
+        self,
+    ):
+        # Stations that keep the schedule but clear what they held after it, or
+        # only its last byte, in every row that is written.
+        for size, keep in ((14, 10), (15, 10), (15, 14)):
+            with self.subTest(size=size, keep=keep):
+                self.station(size)
+                self.client.store = lambda value, size=size, keep=keep: reported(
+                    size,
+                    *(
+                        (row.value[:10], row.value[10:keep])
+                        for row in duml.parse_tlvs(value, strict=True)
+                    ),
+                )
+
+                with self.assertLogs(device_module.__name__, level="WARNING") as logs:
+                    await self.device.set_time_periods([PEAK, LATER_OFF_PEAK])
+
+                before = PEAK_ROW + PEAK_TAIL[: size - 10]
+                after = (PEAK_ROW + PEAK_TAIL[: keep - 10]).ljust(size, b"\x00")
+                self.assertEqual(len(logs.output), 1)
+                self.assertIn("1 unchanged period(s)", logs.output[0])
+                self.assertIn(f"{before.hex()} is now {after.hex()}", logs.output[0])
+                # The changed period is not part of the comparison.
+                self.assertNotIn(LATER_OFF_PEAK_ROW.hex(), logs.output[0])
+                # The schedule is saved, confirmed and published all the same.
+                self.assertEqual(
+                    self.device.data["time_periods"],
+                    duml.normalize_time_periods([PEAK, LATER_OFF_PEAK]),
+                )
+                self.assertEqual(
+                    self.device.data["key_16"], self.client.values[0x16].hex()
+                )
+                self.sleep.assert_not_awaited()
+                self.assertFalse(self.device._operation_lock.locked())
+
+    async def test_rows_reported_back_as_written_are_not_logged(self):
+        def fills_empty_tails(size: int):
+            """Return a station that stores bytes of its own with a new period."""
+
+            def store(value: bytes) -> bytes:
+                rows = [row.value for row in duml.parse_tlvs(value, strict=True)]
+                return reported(
+                    size,
+                    *(
+                        (row[:10], row[10:] if any(row[10:]) else b"\x07" * 5)
+                        for row in rows
+                    ),
+                )
+
+            return store
+
+        for size in (10, 14, 15):
+            with (
+                self.subTest(size=size),
+                self.assertNoLogs(device_module.__name__, level="WARNING"),
+            ):
+                self.station(size)
+                await self.device.set_time_periods([PEAK, LATER_OFF_PEAK])
+
+                # What a station keeps with a changed period is not compared.
+                self.station(size)
+                self.client.store = fills_empty_tails(size)
+                await self.device.set_time_periods([PEAK, LATER_OFF_PEAK])
+                self.assertEqual(
+                    self.client.values[0x16],
+                    reported(
+                        size,
+                        (PEAK_ROW, PEAK_TAIL[: size - 10]),
+                        (LATER_OFF_PEAK_ROW, b"\x07" * 5),
+                    ),
+                )
+
+    async def test_ten_byte_station_is_never_compared_row_by_row(self):
+        # A row that decodes alike but is encoded otherwise: weekly on all days.
+        weekly = OFF_PEAK_ROW[:1] + b"\x02" + OFF_PEAK_ROW[2:]
+        self.station(10, (weekly, b""), (PEAK_ROW, b""))
+        self.client.store = bytes
+        with self.assertNoLogs(device_module.__name__, level="WARNING"):
+            await self.device.set_time_periods([OFF_PEAK, {**PEAK, "end": "21:00"}])
+        self.assertEqual(self.sent_rows()[1], OFF_PEAK_ROW)
+
+    async def test_ten_byte_station_that_stores_rows_otherwise_is_not_logged(self):
+        # The station keeps the schedule but stores every row as weekly on all
+        # seven days. Ten-byte rows are never compared byte for byte.
+        def weekly(value: bytes) -> bytes:
+            return b"".join(
+                struct.pack("<HH", 0x1017, 10) + row.value[:1] + b"\x02" + row.value[2:]
+                for row in duml.parse_tlvs(value, strict=True)
+            )
+
+        self.station(10)
+        self.client.store = weekly
+        with self.assertNoLogs(device_module.__name__, level="WARNING"):
+            await self.device.set_time_periods([PEAK, LATER_OFF_PEAK])
+        self.assertEqual(self.sent_rows(), [PEAK_ROW, LATER_OFF_PEAK_ROW])
+        self.assertEqual(
+            self.device.data["time_periods"],
+            duml.normalize_time_periods([PEAK, LATER_OFF_PEAK]),
+        )
+
     async def test_rows_too_long_for_one_frame_are_refused_before_any_write(self):
         self.station(60)
         full = [
