@@ -53,24 +53,26 @@ used only during setup to retrieve the device's local credential.
 
 - DJI Power Station set up and linked to the DJI account in the DJI Home app
 - Home Assistant 2026.8 or newer with Bluetooth, local adapter or Bluetooth proxy
-- [HACS](https://hacs.xyz/) installed (recommended method)
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
-### HACS
+### Marketplace
 
-[![Open your Home Assistant instance and open this repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=zuyan9&repository=ha-dji-power-ble&category=integration)
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=zuyan9&repository=ha-dji-power-ble&category=integration)
 
-Click the badge above, or add the repository manually:
+Click the badge above, or search for **DJI Power BLE** in **Settings → Marketplace**
+(or [HACS](https://hacs.xyz/) on Home Assistant 2026.8–2026.10), install it, and
+restart Home Assistant if prompted.
 
-1. Open HACS → Custom repositories.
-2. Add `https://github.com/zuyan9/ha-dji-power-ble` as an Integration.
-3. Install **DJI Power BLE** and restart Home Assistant.
+If it does not appear yet, add `https://github.com/zuyan9/ha-dji-power-ble` as a
+custom Integration repository.
 
 ### Manual
 
 Copy `custom_components/dji_power_ble` into `config/custom_components/` and
 restart Home Assistant.
+<!-- ha-marketplace:exclude-end -->
 
 ## Setup
 
