@@ -18,6 +18,9 @@
           "address": "Bluetooth address (e.g. AA:BB:CC:DD:EE:FF)",
           "pair_key": "Pair key (32 hex characters)",
           "name": "Name"
+        },
+        "data_description": {
+          "address": "If this is empty, close DJI Home, then find the station under Advertisements in Home Assistant's Bluetooth settings and copy its address."
         }
       },
       "token": {
@@ -27,6 +30,9 @@
           "address": "Bluetooth address (e.g. AA:BB:CC:DD:EE:FF)",
           "member_token": "DJI member token",
           "name": "Name"
+        },
+        "data_description": {
+          "address": "If this is empty, close DJI Home, then find the station under Advertisements in Home Assistant's Bluetooth settings and copy its address."
         }
       },
       "account": {
@@ -37,6 +43,9 @@
           "email": "DJI account email",
           "password": "DJI account password",
           "name": "Name"
+        },
+        "data_description": {
+          "address": "If this is empty, close DJI Home, then find the station under Advertisements in Home Assistant's Bluetooth settings and copy its address."
         }
       },
       "captcha": {
