@@ -533,8 +533,8 @@ nor is the Power Auro 2000 Elite, which shares the Power 2000's app profile.
 
 The **Set electricity price time periods** action replaces the complete tariff
 schedule in key `0x16`. Scheduled Periods and Time of Use share this list.
-Each 10-byte period contains a type, a recurrence type, a 32-bit weekday mask, and
-four bytes for the start/end hours and minutes. The list uses outer key `0x1016`
+Each period starts with ten bytes: a type, a recurrence type, a 32-bit weekday mask,
+and four bytes for the start/end hours and minutes. The list uses outer key `0x1016`
 with individual key `0x0016` records on writes. On reads, each nested record is
 decoded using the tariff schema, independent of its child tag. Structurally valid
 station schedules can contain overlaps and remain readable by the sensor and editor.
@@ -544,13 +544,57 @@ snapshot for conflict detection while overlaps are corrected. Schedules use the
 station's timezone without changing it. An explicit empty list is distinct from an
 omitted or malformed key.
 
+A row can be longer than these ten schedule bytes. DJI Home 1.6.9 reads and writes
+ten-byte rows, and DJI Home 1.7.5 appends a 32-bit price to each row. The integration
+reads rows of ten or more bytes and decodes the schedule bytes only: it neither shows
+nor edits prices, and it does not interpret anything a station stores after the
+schedule. A row shorter than ten bytes, or one with an unknown type or recurrence
+type, an invalid weekday mask, a time outside 00:00–23:59 (an end at 24:00 included)
+or equal start and end times, makes the whole list unreadable, as does a list with
+more than eight periods of one type. The record then stays in the diagnostics
+download as `key_16`, as long as the station returns it.
+
+Rows are written in the length the station reports:
+
+- A period the station already reports is written back as the row it reported, byte
+  for byte, so whatever it reported after the schedule bytes is sent back unchanged.
+  Periods are matched by type, days and times, not by position. If the station
+  reports a period more than once, the first of its rows is used.
+- A new or changed period is written as the ten schedule bytes followed by zero bytes
+  up to the station's row length, which leaves everything after the schedule empty.
+- If the rows of a list differ in length, each unchanged row keeps its own length and
+  new or changed periods use the longest one.
+- An empty list has no row to take the length from. The integration then uses the
+  row length the station last reported during the current connection, or ten bytes
+  if it has reported no row since connecting.
+- On a station whose rows all have ten bytes, rows are encoded from their fields, so
+  it receives the same bytes as before.
+- A list that does not fit in one DUML frame is refused before anything is written.
+  Sixteen fifteen-byte rows are a 355-byte frame.
+
 Schedule writes require a valid list, Eco availability and rule 5 on any known
 model. They read fresh schedule, Eco configuration and rules, preserve the selected
-mode, and include the same `0x0E` rules record as AC output writes. Both keys require
-successful acknowledgements, followed by matching tariff readback. Clearing the
-last period is rejected while scheduled or grid operation is active. Schedule
-entities appear when those capabilities are discovered. The codec and offline
-confirmation tests do not establish physical schedule execution.
+mode, and include a client rules record in key `0x0E`: the same one as AC output
+writes for a station with ten-byte rows, and the DJI Home 1.7.1 record
+(`1f00efffff7f`), which the timeout selectors and the type-1 cable also send, for a
+station with longer rows. Both keys require successful acknowledgements, followed by
+matching tariff readback, which compares the decoded schedule. Rows longer than ten
+bytes that were written back as reported are also compared, byte for byte, with the
+rows the station reports afterwards. A difference there does not fail the write,
+because the schedule is saved; it is logged as a warning that shows both rows. At
+debug level, each write logs the row lengths reported and written and the rules
+record sent. Clearing the last period is rejected while scheduled or grid operation
+is active. Schedule entities appear when those capabilities are discovered. The codec
+and offline confirmation tests do not establish physical schedule execution.
+
+Saving ten-byte rows from the Configure editor was confirmed by an owner
+([issue 26](https://github.com/zuyan9/ha-dji-power-ble/issues/26)). Rows longer than
+ten bytes are not yet confirmed on hardware, for reading or for writing: they were
+reported for a Power Auro 2000 Elite
+([issue 61](https://github.com/zuyan9/ha-dji-power-ble/issues/61)), and no record
+from such a station has been seen. DJI Home is not known to write rows longer than
+fourteen bytes, so rows written in a greater length follow what the station reports
+and not what the app sends.
 
 ### Acknowledgement and confirmation
 
