@@ -967,6 +967,47 @@ class LongRowDeviceTests(unittest.IsolatedAsyncioTestCase):
             duml.normalize_time_periods([PEAK, LATER_OFF_PEAK]),
         )
 
+    async def test_row_format_of_a_write_is_logged_before_the_set(self):
+        for size in (10, 14, 15):
+            with self.subTest(size=size):
+                self.station(size)
+                self.client.ack = {0x16: b"\x03\x00\x00\x00", 0x0E: bytes(4)}
+                # The line is there to explain a write the station refuses.
+                with (
+                    self.assertLogs(device_module.__name__, level="DEBUG") as logs,
+                    self.assertRaises(device_module.DjiPowerError),
+                ):
+                    await self.device.set_time_periods(
+                        [PEAK, OFF_PEAK, {**OFF_PEAK, "start": "12:00", "end": "13:00"}]
+                    )
+                rules = "1e00efffff3f" if size == 10 else "1f00efffff7f"
+                self.assertEqual(
+                    [line for line in logs.output if "Writing time periods" in line],
+                    [
+                        f"DEBUG:{device_module.__name__}:Writing time periods: "
+                        f"station rows of [{size}, {size}] bytes, written rows of "
+                        f"[{size}, {size}, {size}] bytes, client rules {rules}"
+                    ],
+                )
+
+    async def test_logged_row_format_shows_an_empty_station_list(self):
+        self.station(15)
+        await self.device.get_time_periods()
+        self.client.values[0x16] = b""
+        with self.assertLogs(device_module.__name__, level="DEBUG") as logs:
+            await self.device.set_time_periods([PEAK])
+        self.assertIn(
+            "station rows of [] bytes, written rows of [15] bytes, "
+            "client rules 1f00efffff7f",
+            logs.output[0],
+        )
+
+    async def test_unchanged_schedule_logs_no_row_format(self):
+        self.station(15)
+        with self.assertNoLogs(device_module.__name__, level="DEBUG"):
+            await self.device.set_time_periods([OFF_PEAK, PEAK])
+        self.assertFalse(self.client.did_set)
+
     async def test_rows_too_long_for_one_frame_are_refused_before_any_write(self):
         self.station(60)
         full = [

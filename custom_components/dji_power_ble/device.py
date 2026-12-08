@@ -1287,6 +1287,14 @@ class DjiPowerDevice:
                 )
             except ProtocolError as error:
                 raise DjiPowerError(str(error)) from error
+            sent = parse_keyed_values(payload)
+            _LOGGER.debug(
+                "Writing time periods: station rows of %s bytes, written rows of %s "
+                "bytes, client rules %s",
+                [len(row) for _, row in time_period_rows(record)],
+                [len(row) for _, row in time_period_rows(sent[TIME_PERIODS_KEY])],
+                sent[RULES_KEY][2:].decode("ascii", "replace"),
+            )
             await self._set(payload, (TIME_PERIODS_KEY, RULES_KEY))
             for attempt in range(READBACK_RETRIES + 1):
                 if attempt:
