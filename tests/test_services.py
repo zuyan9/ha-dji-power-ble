@@ -74,7 +74,7 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
             async_set_time_periods=AsyncMock(),
         )
         self.device_entry = types.SimpleNamespace(
-            identifiers={(DOMAIN, ADDRESS)}, config_entries={"station"}
+            identifiers={(DOMAIN, ADDRESS)}, config_entry_id="station"
         )
         self.config_entry = types.SimpleNamespace(
             domain=DOMAIN, data={"address": ADDRESS}

@@ -63,43 +63,37 @@ def async_setup_services(hass: HomeAssistant) -> None:
         if device is None:
             raise ServiceValidationError("The selected device no longer exists")
 
-        for entry_id in device.config_entries:
-            coordinator = hass.data.get(DOMAIN, {}).get(entry_id)
-            if coordinator is None:
-                # There is no coordinator while the entry reloads after a lost
-                # connection or waits to retry setup.
-                entry = hass.config_entries.async_get_entry(entry_id)
-                if (
-                    entry is not None
-                    and entry.domain == DOMAIN
-                    and _is_station(device, entry.data[CONF_ADDRESS])
-                ):
-                    raise ServiceValidationError(
-                        "The selected power station is unavailable"
-                    )
-                continue
-            if not _is_station(device, coordinator.device.address):
-                continue
-            if not is_known_model(coordinator.device.model):
-                raise ServiceValidationError(
-                    "Select a recognized DJI Power station model before "
-                    "configuring electricity price time periods"
-                )
+        not_a_station = ServiceValidationError(
+            "Select a loaded DJI Power station, not an expansion battery"
+        )
+        # A device belongs to a single config entry.
+        entry_id = device.config_entry_id
+        coordinator = hass.data.get(DOMAIN, {}).get(entry_id)
+        if coordinator is None:
+            # There is no coordinator while the entry reloads after a lost
+            # connection or waits to retry setup.
+            entry = hass.config_entries.async_get_entry(entry_id)
             if (
-                not coordinator.last_update_success
-                or not coordinator.device.is_connected
+                entry is not None
+                and entry.domain == DOMAIN
+                and _is_station(device, entry.data[CONF_ADDRESS])
             ):
                 raise ServiceValidationError(
                     "The selected power station is unavailable"
                 )
-            # The device checks fresh schedule, Eco and rules records under its
-            # operation lock; cached capability may still await discovery.
-            await coordinator.async_set_time_periods(call.data["periods"])
-            return
-
-        raise ServiceValidationError(
-            "Select a loaded DJI Power station, not an expansion battery"
-        )
+            raise not_a_station
+        if not _is_station(device, coordinator.device.address):
+            raise not_a_station
+        if not is_known_model(coordinator.device.model):
+            raise ServiceValidationError(
+                "Select a recognized DJI Power station model before "
+                "configuring electricity price time periods"
+            )
+        if not coordinator.last_update_success or not coordinator.device.is_connected:
+            raise ServiceValidationError("The selected power station is unavailable")
+        # The device checks fresh schedule, Eco and rules records under its
+        # operation lock; cached capability may still await discovery.
+        await coordinator.async_set_time_periods(call.data["periods"])
 
     hass.services.async_register(
         DOMAIN,
