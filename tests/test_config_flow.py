@@ -531,3 +531,6 @@ class ConfigFlowTests(IsolatedAsyncioTestCase):
         self.assertTrue(strings["config"]["abort"]["setup_incomplete"])
         self.assertTrue(strings["config"]["abort"]["reconfigure_successful"])
         self.assertTrue(strings["config"]["step"]["reconfigure"]["data"]["model"])
+        for step in ("account", "token", "manual"):
+            help_text = strings["config"]["step"][step]["data_description"]
+            self.assertTrue(help_text["address"])
