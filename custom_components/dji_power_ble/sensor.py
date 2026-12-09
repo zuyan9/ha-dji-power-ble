@@ -602,7 +602,11 @@ class DjiPowerExpansionSensor(CoordinatorEntity[DjiPowerCoordinator], SensorEnti
 
     @property
     def device_info(self) -> DeviceInfo:
-        info = DeviceInfo(
+        pack = _expansion_batteries(self.coordinator).get(self._serial, {})
+        # Passed at construction: DeviceInfo is a dataclass from 2026.11 on and
+        # a dict before, so neither item nor attribute assignment suits both.
+        firmware = {"sw_version": value} if (value := pack.get("firmware")) else {}
+        return DeviceInfo(
             identifiers={(DOMAIN, f"expansion_{self._serial}")},
             name=f"Expansion battery {self._serial[-4:]}",
             manufacturer="DJI",
@@ -611,11 +615,8 @@ class DjiPowerExpansionSensor(CoordinatorEntity[DjiPowerCoordinator], SensorEnti
             ),
             serial_number=self._serial,
             via_device_id=self._station_device_id,
+            **firmware,
         )
-        pack = _expansion_batteries(self.coordinator).get(self._serial, {})
-        if firmware := pack.get("firmware"):
-            info["sw_version"] = firmware
-        return info
 
     @property
     def available(self) -> bool:
