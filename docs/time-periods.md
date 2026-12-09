@@ -1,35 +1,34 @@
 # Electricity price periods
 
-The **Scheduled periods** and **Time of use (TOU)** modes of
-[Energy Saver](energy-saver.md) share one schedule of peak and off-peak periods. Its
-sensor and editor appear on supported stations that offer Energy Saver and report a
-valid schedule, even an empty one, shortly after the station connects.
+**Scheduled periods** and **Time of use (TOU)** in [Energy Saver](energy-saver.md) share
+one schedule of peak and off-peak periods. The sensor and editor appear shortly after
+connection on supported stations that offer Energy Saver and report a valid schedule
+(including an empty one).
 
 ## Sensor
 
-**Electricity price time periods** shows the number of periods. It is unavailable
-while the schedule is missing or malformed. Attributes:
+**Electricity price time periods** reports the number of periods and becomes unavailable
+if the schedule is missing or malformed. Attributes:
 
-- `periods`: the full schedule.
-- `timezone_offset_min`: the station's UTC offset in minutes, when reported.
+- `periods`: full schedule.
+- `timezone_offset_min`: station UTC offset in minutes, when reported.
 
 ## Edit in Home Assistant
 
-Open **Settings → Devices & services → DJI Power BLE → Configure → Electricity
-price periods** to edit the station's current schedule. Overlapping periods already
-on the station, including across Sunday midnight, still show here and in the sensor;
-correct them before saving.
+Open **Settings → Devices & services → DJI Power BLE → Configure → Electricity price
+periods** to edit the station's current schedule. Existing overlapping periods
+(including across Sunday midnight) still appear here and in the sensor; fix them before
+saving.
 
 ## Automations
 
-In the **DJI Power BLE: Set electricity price time periods** action, select your
-station and add each period under **Time periods**. The form does not load the
-station's schedule.
+Use **DJI Power BLE: Set electricity price time periods**, select your station, and add
+periods under **Time periods**. The form does not load the existing schedule.
 
-**Each run replaces all peak and off-peak periods**, so include every period you want
-to keep.
+**Each run replaces all peak and off-peak periods**, so include every period you want to
+keep.
 
-The action is also available under **Settings → Tools → Actions**, or in YAML:
+Also available under **Settings → Tools → Actions**, or in YAML:
 
 ```yaml
 action: dji_power_ble.set_time_periods
@@ -45,39 +44,35 @@ data:
       end: "20:00"
 ```
 
-- `type` is `peak` or `off_peak`.
-- Omit `days`, or leave it blank in the form, for every day. Otherwise list any of
-  `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`.
-- Write times in quotes as 24-hour `HH:MM`. The time picker's `HH:MM:00` also works;
-  seconds must be `00`.
-- Times use the **station's local time zone**, which may differ from Home
-  Assistant's. The action does not change the station's time zone or apply Home
-  Assistant's daylight saving rules.
-- Start and end must differ. An end earlier than the start spans midnight, starting
-  on each selected day.
-- Periods must not overlap, including across midnight or from Sunday to Monday;
-  adjacent periods are allowed.
+- `type`: `peak` or `off_peak`.
+- `days`: omit (or leave blank / select all seven days in the form) for every day;
+  otherwise list any of `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`.
+- `start` / `end`: quoted 24-hour `HH:MM` (`HH:MM:00` from the time picker also works;
+  seconds must be `00`). Start and end must differ; an end earlier than the start spans
+  midnight from each selected day.
+- Times use the **station's local time zone**, which may differ from Home Assistant's.
+  The action does not change the station's time zone or apply Home Assistant's DST
+  rules.
+- Periods cannot overlap, including across midnight or Sunday–Monday; adjacent periods
+  are allowed.
 - Up to eight peak and eight off-peak periods.
 
 ## Prices from DJI Home
 
-Newer DJI Home versions store an electricity price with each period, which Home
-Assistant neither shows nor edits. Where a station reports more than the schedule for
-its periods:
+Newer DJI Home versions store a price with each period, which Home Assistant neither
+shows nor edits. On stations reporting extra per-period data (reported on the Power Auro
+2000 Elite; not yet confirmed on hardware):
 
-- Unchanged periods are written back exactly as the station reported them.
-- Added or changed periods, also from automations, have no price until you set one in
-  DJI Home, even if you change them back.
-- If the station then reports other data for an unchanged period, the schedule is
-  still saved and the Home Assistant log shows a warning with both versions.
-
-Not yet confirmed on hardware: such periods were reported for the Power Auro 2000
-Elite, which has not been tested.
+- Unchanged periods are written back byte for byte as reported.
+- Added or edited periods (including from automations) have no price until set in DJI
+  Home, even if later changed back.
+- If the station subsequently reports different data for an unchanged period, the
+  schedule still saves and Home Assistant logs a warning with both versions.
 
 ## Clearing the schedule
 
-1. Turn off **Scheduled periods** and the grid-tied modes: set
-   [Energy saver mode](energy-saver.md) to **Disabled**, or switch modes in DJI Home.
-2. Clear the schedule in **Configure**, or with `periods: []` in YAML. Deleting the
-   last row in the action form may remove the required field instead of sending an
+1. Set [Energy saver mode](energy-saver.md) to **Disabled** (in Home Assistant or DJI
+   Home) so **Scheduled periods** and grid-tied modes are off.
+2. Clear the schedule in **Configure**, or pass `periods: []` in YAML. Deleting the last
+   row in the action form may remove the required `periods` field instead of sending an
    empty list.

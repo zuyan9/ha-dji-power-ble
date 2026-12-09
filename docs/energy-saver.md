@@ -1,127 +1,119 @@
 # Energy Saver
 
-DJI Home's **Energy Optimization** page sets how the station uses its battery with the
-grid. On a station that offers the page, Home Assistant adds these entities:
+DJI Home's **Energy Optimization** page controls how the station uses its battery with
+the grid. On stations that offer it, Home Assistant adds these entities:
 
 | Entity | Available | Behavior |
 | --- | --- | --- |
-| Energy saver mode | While the page is offered | Disabled, Scheduled periods, Max self-consumption or Time of use (TOU). |
-| Discharge during peak periods, Charge during off-peak periods | While Scheduled periods is selected | Turning either on needs [price periods](time-periods.md). |
-| Off-peak charging power | While Scheduled periods is selected | Watts within the station's limits, in 10 W steps like DJI Home. |
-| Energy saver auto resume | While a grid-tied mode is selected, on stations that offer it | Resumes Energy Saver when the AC port reconnects to the grid. Read the [warning](#auto-resume) first. |
-| Meter phase | While the linked smart meter steers the station (diagnostic) | The phase DJI Home set for the meter: A, B, C, A+B or A+B+C. |
-| Power adjustment | While Time of use is selected | **Manual** uses Recharge power and Discharge power. **Automatic** needs a smart meter linked in DJI Home and lets it steer the station. |
-| Recharge power, Discharge power | In Time of use with Manual power adjustment | Whole watts within the station's limits. |
-| Grid-tied AC port output | On stations that offer grid-tied modes | Watts fed into the grid through the AC input port: DJI Home's Grid-Tied AC Port output. |
+| Energy saver mode | While offered | Disabled, Scheduled periods, Max self-consumption, or Time of use (TOU). |
+| Discharge during peak periods, Charge during off-peak periods | In Scheduled periods | Turning either on requires [electricity price periods](time-periods.md). |
+| Off-peak charging power | In Scheduled periods | Watts within station limits, in 10 W steps (as in DJI Home). |
+| Energy saver auto resume | In a grid-tied mode, where supported | Resumes Energy Saver when the AC port reconnects to the grid. Read the [warning](#auto-resume) first. |
+| Meter phase | In Max self-consumption or Automatic Time of use with a linked smart meter (diagnostic) | Phase set in DJI Home: A, B, C, A+B, or A+B+C. |
+| Power adjustment | In Time of use | **Manual** uses Recharge/Discharge power. **Automatic** lets a smart meter linked in DJI Home steer the station. |
+| Recharge power, Discharge power | In Time of use (Manual) | Whole watts within station limits. |
+| Grid-tied AC port output | On grid-tied stations | Watts fed into the grid via the AC input port (DJI Home's Grid-Tied AC Port output). |
 
-- An entity appears the first time the station reports it, and is unavailable while it
-  is not reported. Changes made in DJI Home show up within 30 seconds.
-- **Grid-tied AC port output** reads 0 W while the port feeds nothing, for example
-  while the station charges. The port's input is the **Charging input** sensor.
-- **AC output** covers only the AC sockets, so **Output power** is roughly the
-  grid-tied port's output plus the AC, USB and SDC outputs.
+- Entities appear when first reported and become unavailable when no longer reported.
+  DJI Home changes show up within 30 seconds.
+- **Grid-tied AC port output** reads 0 W when not feeding the grid (e.g., while
+  charging). Input on that same port appears in **Charging input**.
+- **AC output** covers only the AC sockets, so **Output power** is roughly
+  **Grid-tied AC port output** plus AC, USB, and SDC outputs.
 
 ## Selecting a mode
 
-- **Disabled** and **Scheduled periods** are always offered.
-- **Scheduled periods** and **Time of use** need at least one
-  [electricity price period](time-periods.md). Set the periods first.
-- The grid-tied modes, **Max self-consumption** and **Time of use**, appear only on
-  stations that offer them, and only after grid-tied operation was set up in DJI Home
-  (a grid-tied mode selected or a meter linked there). They then stay listed, so you
-  can switch back.
-- **Max self-consumption** also needs a smart meter linked in DJI Home; the meter then
-  steers the station.
-- If the station reports a mode that DJI Home does not label, the selector shows no
-  option; choosing one replaces it, as in DJI Home.
+- **Disabled** and **Scheduled periods** are always available.
+- **Scheduled periods** and **Time of use** require at least one
+  [electricity price period](time-periods.md).
+- **Max self-consumption** and **Time of use** appear only on grid-tied stations after
+  setup in DJI Home (by selecting a grid-tied mode or linking a meter). Once set up,
+  they stay listed so you can switch back.
+- **Max self-consumption** also requires a smart meter linked in DJI Home.
+- If the station reports an unlabeled mode, no option is selected; choosing one replaces
+  it, as in DJI Home.
 
-Home Assistant never sets up grid-tied operation, links or configures a meter, or
-changes the meter phase; do these in DJI Home. DJI Home also checks an online list of
-countries where grid-tied modes are allowed; Home Assistant cannot, and relies on the
+Grid-tied setup, meter linking, and meter phase can only be done in DJI Home. DJI Home
+also checks an online country allow-list; Home Assistant cannot, and relies on your
 earlier DJI Home setup.
 
 > [!WARNING]
 > Before each grid-tied selection, DJI Home reminds you that the AC input port must be
 > secured with screws, as described in DJI's Grid-Tied Installation Manual. Home
 > Assistant cannot show that reminder. Only select or automate grid-tied modes on an
-> installation that DJI Home has set up for them.
+> installation set up for them in DJI Home.
 
-DJI Home selects grid-tied modes only through DJI's cloud, never over Bluetooth. Home
-Assistant selects them over Bluetooth, so a station could refuse them; Home Assistant
-then reports that the station did not apply the change. Whether a grid-tied mode keeps
-working without internet access is not known; meter readings likely reach the station
-over the local network.
+DJI Home selects grid-tied modes only over DJI's cloud. Home Assistant writes them over
+Bluetooth; a Power 2000 accepted both modes over Bluetooth, though other models or
+firmware could refuse (Home Assistant will report that the change was not applied).
+Whether grid-tied modes keep working without internet access is unknown; meter readings
+likely arrive over the local network.
 
 ## Auto resume
 
-As DJI Home explains, Energy Saver becomes unavailable when the AC port is
-disconnected from the grid. **Energy saver auto resume** resumes it when the port
-reconnects.
+Energy Saver becomes unavailable when the AC port disconnects from the grid; **Energy
+saver auto resume** resumes it automatically on reconnection.
 
 > [!WARNING]
-> Turn **Energy saver auto resume** on only while the station is connected to the
-> household electrical network. DJI Home warns that moving the station between other
-> grids, such as RVs or microgrids, with the setting on can damage it. DJI Home asks
-> you to confirm that warning before turning the setting on; Home Assistant cannot, so
-> turn it on only after reading it.
+> Turn **Energy saver auto resume** on only while connected to the household electrical
+> network. DJI Home warns that moving the station between other grids—such as RVs or
+> microgrids—with this setting on can damage it. DJI Home requires confirming this
+> warning first; Home Assistant cannot, so read it before enabling.
 
 ## Recharge power below the station minimum (unsupported)
 
-The station reports a minimum for Time of use **Recharge power** (600 W on a Power
-2000), and DJI Home never goes below it. To go lower anyway, set **Recharge power
-minimum** in **Settings → Devices & services → DJI Power BLE → Configure →
-Advanced**. **Advanced** appears on stations that offer grid-tied modes. Leave the
-field blank to use the station's minimum again. The setting only lowers the minimum;
-the station's maximum still applies.
+Stations report a minimum for Time of use **Recharge power** (600 W on a Power 2000),
+and DJI Home never goes lower. To override it, set **Recharge power minimum** under
+**Settings → Devices & services → DJI Power BLE → Configure → Advanced** (**Advanced**
+appears on grid-tied stations). Leave it blank to restore the station's minimum. The
+station's maximum still applies.
 
-Use it at your own risk. On a Power 2000, below its minimum:
+Use at your own risk. Below the minimum on a Power 2000:
 
-- the station keeps charging at the value you set, but within seconds reports the
+- charging continues at your setpoint, but within seconds the station reports the
   midpoint of its range instead (1450 W for 600–2300 W);
-- the charger stopped charging below about 230 W, or when the value was less than
-  about 200 W above the station's output.
+- charging stopped below ~230 W, or when the setpoint was less than ~200 W above station
+  output.
 
-While you use a value below the minimum:
+While a below-minimum setpoint is active:
 
-- **Recharge power** shows your value instead of the midpoint, and other Energy Saver
-  changes from Home Assistant keep it.
-- Home Assistant goes back to the station's value once the station reports another
-  value (for example after a mode or Power adjustment change), the minimum is cleared
-  or raised above your value, or Home Assistant restarts or reconnects. Set your value
-  again then.
-- A change in DJI Home sends the midpoint back, and the station may apply it by
-  itself, for example at a period change or after a restart, without Home Assistant
-  noticing.
-- Setting the same value again still reaches the station, at most once a minute, so
-  automations can repeat it, for example at the start of each charge period.
+- **Recharge power** shows your value instead of the midpoint, and other Home Assistant
+  Energy Saver writes preserve it.
+- Home Assistant reverts to the station's value if the station reports a different
+  value, you leave manual Time of use, **Recharge power minimum** is cleared or raised
+  above your value, or Home Assistant restarts or reconnects. Re-apply your value then.
+- Any DJI Home change sends the midpoint back, and the station may revert to it on its
+  own (e.g., at a period boundary or restart) without Home Assistant detecting it.
+- Re-sending the same value still writes to the station (at most once per minute), so
+  automations can re-apply it at the start of each charge period.
 
 A firmware update could change this behavior.
 
 ## Changes and automations
 
-- A change counts as done only when the station reports the new value back.
-- Each change keeps every other Energy Saver setting as it is.
-- A value the station already reports is not sent again, except a **Recharge power**
-  below the station minimum (see above).
-- **Recharge power** and **Discharge power** are stored settings, not live setpoints:
-  each change rewrites the station's whole Energy Saver record. Automations that
-  follow solar or grid power should:
-  - change them only in meaningful steps, for example 25–50 W;
-  - change them at most every 30–60 seconds;
+- Changes confirm only after the station reports the new value back.
+- Every write preserves all other Energy Saver settings.
+- Identical values are skipped, except for a below-minimum **Recharge power** (above).
+- **Recharge power** and **Discharge power** are stored settings, not live setpoints—each
+  write rewrites the full Energy Saver record. Automations following solar or grid power
+  should:
+  - step by meaningful increments (e.g., 25–50 W);
+  - update at most every 30–60 seconds;
   - set **Recharge power** only in charge periods and **Discharge power** only in
     discharge periods.
 
 ## Test status
 
-These controls follow DJI Home 1.6.9. Tested on a Power 2000:
+These controls follow DJI Home 1.6.9. Hardware-tested on a Power 2000:
 
-- reading and selecting every mode, the Scheduled periods controls and the Meter phase
-  reading ([#61](https://github.com/zuyan9/ha-dji-power-ble/issues/61));
-- Recharge power and Discharge power
-  ([#62](https://github.com/zuyan9/ha-dji-power-ble/issues/62));
-- the grid-tied AC port's output reading in Time of use
+- Reading and selecting all four modes, Scheduled periods controls (confirmed by
+  readback), and **Meter phase**
+  ([#61](https://github.com/zuyan9/ha-dji-power-ble/issues/61)).
+- **Recharge power** and **Discharge power**
+  ([#62](https://github.com/zuyan9/ha-dji-power-ble/issues/62)).
+- **Grid-tied AC port output** in Time of use
   ([#81](https://github.com/zuyan9/ha-dji-power-ble/issues/81)).
 
-Not yet tested: switching Power adjustment, turning Auto resume on or off, and what the
-Scheduled periods switches do to charging and discharging; only their stored values
-were checked.
+Not yet hardware-tested: switching **Power adjustment**, toggling **Energy saver auto
+resume**, and actual charging/discharging behavior of the Scheduled periods switches
+(only their stored values were checked).

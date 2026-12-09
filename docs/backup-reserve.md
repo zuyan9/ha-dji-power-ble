@@ -1,28 +1,24 @@
 # Custom backup reserve level
 
-On every model, DJI Home shows **Custom Backup Reserve Level** only while the station
-offers it. The integration adds two configuration entities the first time a supported
-station offers it:
+When a station offers DJI Home's **Custom Backup Reserve Level**, Home Assistant adds
+two configuration entities:
 
 | Entity | Behavior |
 | --- | --- |
-| Custom backup reserve level | When on, the station recharges only from solar while the battery is at or above the reserve level. Below it, AC, solar, and car recharging can be used together. |
-| Backup reserve level | The reserve level in whole percent. Available while the custom reserve is on. |
+| Custom backup reserve level | When on, recharges only from solar while the battery is at or above the reserve level. Below it, AC, solar, and car recharging can run together. |
+| Backup reserve level | Target reserve in whole percent. Available while **Custom backup reserve level** is on. |
 
-Good to know:
-- Once added, the entities stay, unavailable while the setting is not reported.
-- As in DJI Home, the level ranges from 5 % above the discharge limit to the recharge
-  limit: with a 5 % discharge limit and a 90 % recharge limit, that is 10–90 %.
-- The range follows changes to **Discharge limit** and **Recharge limit**, and a value
-  outside it is rejected.
-- If the station reports a reserve level, changing either limit also moves it into the
-  new range, even while the custom reserve is off or unavailable.
-- A change counts as done only when the station reports the new value back, including
-  a moved reserve level.
-- The **Energy reserve** diagnostic sensor, disabled by default, also shows the level.
-- Whether each model, the Mini included, accepts reserve changes is not yet verified
-  on hardware.
+- Once added, entities remain and show as unavailable whenever the station stops
+  reporting the setting.
+- Range is 5 % above **Discharge limit** up to **Recharge limit** (e.g., 10–90 % for
+  limits of 5 % and 90 %), matching DJI Home. Values outside this range are rejected.
+- Changing **Discharge limit** or **Recharge limit** updates the range and clamps any
+  reported reserve into it—even while **Custom backup reserve level** is off or
+  unavailable.
+- Changes confirm only after the station reports the new value back, including a clamped
+  reserve.
+- The **Energy reserve** diagnostic sensor (disabled by default) also reports the level.
+- Hardware acceptance across models (including the Mini) is not yet verified.
 
-Change the setting in one place at a time: while the phone running DJI Home is online,
-the app saves settings through the DJI cloud, which may later restore the app's value
-on a cloud-connected station.
+Edit this setting in one place at a time: while online, DJI Home saves through DJI's
+cloud and may later overwrite the station's value.

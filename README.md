@@ -22,7 +22,7 @@ used only during setup to retrieve the device's local credential.
   - Battery level, remaining time, charging time, temperature, charging status, primary battery status
   - Input, output, AC, USB, SDC, etc. power readings, [grid-tied AC port output](docs/energy-saver.md)
   - Expansion battery devices with battery level and pack diagnostics
-  - Firmware, battery cycle, timezone, display, reserve, cloud status, and [bluetooth source](docs/troubleshooting.md#station-keeps-disconnecting)
+  - Firmware, battery cycle, timezone, display, reserve, cloud status, and [Bluetooth source](docs/troubleshooting.md#station-keeps-disconnecting)
 - Control:
   - AC output control, car outlet switch
   - Discharge and recharge limit, AC recharge speed control
@@ -30,7 +30,7 @@ used only during setup to retrieve the device's local credential.
   - Solar accessory [custom backup reserve level](docs/backup-reserve.md)
   - SDC accessory [info and controls](docs/accessory-controls.md)
   - Device, screen, and AC output timeout settings (Power 1000 V2), and light control
-  - [Energy Saver](docs/energy-saver.md) mode, Scheduled Periods, Time of Use and [electricity price periods](docs/time-periods.md)
+  - [Energy Saver](docs/energy-saver.md) mode, Scheduled periods, Time of use, and [electricity price periods](docs/time-periods.md)
   - Low battery alarm switch
 
 
