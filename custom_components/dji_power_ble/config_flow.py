@@ -93,6 +93,13 @@ CONF_DEVICE = "device"
 CONF_CAPTCHA = "captcha_code"
 CONF_TOKEN = "member_token"
 
+# Documentation for reading the pair key from a phone capture (manual setup).
+# Kept out of strings.json so hassfest's no-URL rule passes.
+PAIR_KEY_DOCS_URL = (
+    "https://github.com/zuyan9/ha-dji-power-ble/blob/main/docs/"
+    "troubleshooting.md#recover-your-pair-key"
+)
+
 
 def _normalize_address(value: str | None) -> str | None:
     """Normalize a Bluetooth MAC address and reject malformed input."""
@@ -334,6 +341,7 @@ class DjiPowerConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="manual",
             data_schema=self.add_suggested_values_to_schema(schema, user_input),
             errors=errors,
+            description_placeholders={"docs_url": PAIR_KEY_DOCS_URL},
         )
 
     # ------------------------------------------------------------------ token

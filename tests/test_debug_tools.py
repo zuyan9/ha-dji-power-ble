@@ -12,6 +12,7 @@ import sys
 import tempfile
 import types
 import unittest
+import zipfile
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -286,6 +287,359 @@ class DebugDecodeTests(unittest.TestCase):
         row = json.loads(result.stdout)
         self.assertEqual(row["status"], "01")
         self.assertNotIn("payload", row)
+
+
+class DebugPairKeyTests(unittest.TestCase):
+    KEY = b"ab" * 16
+    KEY_TWO = b"cd" * 16
+    NONCE = b"\x12\x34\x56\x78"
+
+    def op1(self, *, key=None, encrypted=False, sequence=7):
+        payload = b"\x01" + self.NONCE + (key or self.KEY) + b"\x00"
+        flags = 0x20
+        if encrypted:
+            payload = debug.duml.encrypt_power_1000_payload(payload)
+            flags = 0x26
+        return debug.duml.DumlPacket(2, 0xAB, sequence, flags, 0x5A, 0x6A, payload)
+
+    @staticmethod
+    def auth_reply(*, status=0, encrypted=False, sequence=7):
+        payload = bytes((status, 0, 0, 0, 0))
+        flags = 0x80
+        if encrypted:
+            payload = debug.duml.encrypt_power_1000_payload(payload)
+            flags = 0x86
+        return debug.duml.DumlPacket(0xAB, 2, sequence, flags, 0x5A, 0x6A, payload)
+
+    @staticmethod
+    def le_connect(address, *, handle=1, subevent=0x0A, status=0):
+        raw_addr = bytes(reversed(bytes.fromhex(address.replace(":", ""))))
+        body = (
+            bytes((subevent, status))
+            + struct.pack("<H", handle)
+            + bytes((0, 0))
+            + raw_addr
+            + b"\x00" * 12
+        )
+        return bytes((0x04, 0x3E, len(body))) + body
+
+    @staticmethod
+    def write_record(frame, *, handle=1, channel=0x38, opcode=0x52):
+        att = bytes((opcode,)) + struct.pack("<H", channel) + frame
+        return 0, acl(struct.pack("<HH", len(att), 4) + att, handle=handle)
+
+    @staticmethod
+    def notify_record(frame, *, handle=1, channel=0x38):
+        return 1, acl(l2cap(frame, channel=channel), handle=handle)
+
+    def test_recovers_plaintext_key_from_app_reconnect(self):
+        events = [gatt(self.op1().encode(), direction="tx")]
+        self.assertEqual(debug.find_pair_key(iter(events)), self.KEY.decode())
+
+    def test_recovers_encrypted_original_power_1000_key(self):
+        events = [
+            gatt(self.op1(encrypted=True).encode(), direction="tx"),
+            gatt(self.auth_reply(encrypted=True).encode(), direction="rx"),
+        ]
+        found = debug.find_pair_keys(iter(events))
+        self.assertEqual(found, [debug.RecoveredPairKey(self.KEY.decode(), None, True)])
+
+    def test_reassembles_fragmented_request_and_ignores_responses(self):
+        value = self.op1().encode()
+        events = [
+            gatt(packet(self.KEY, command=0x62).encode()),
+            gatt(value[:9], direction="tx"),
+            gatt(value[9:], direction="tx"),
+        ]
+        self.assertEqual(debug.find_pair_key(iter(events)), self.KEY.decode())
+
+    def test_recovers_key_and_address_from_btsnoop_write(self):
+        for subevent in (0x01, 0x0A, 0x29):
+            with self.subTest(subevent=subevent):
+                conn = self.le_connect("AA:BB:CC:DD:EE:FF", handle=4, subevent=subevent)
+                source = snoop(
+                    (1, self.le_connect("00:00:00:00:00:00", handle=0, status=2)),
+                    (1, conn),
+                    self.write_record(self.op1().encode(), handle=4),
+                    self.notify_record(self.auth_reply().encode(), handle=4),
+                )
+                found = debug.find_pair_keys(debug.read_btsnoop(source))
+                self.assertEqual(
+                    found,
+                    [
+                        debug.RecoveredPairKey(
+                            self.KEY.decode(), "AA:BB:CC:DD:EE:FF", True
+                        )
+                    ],
+                )
+                # Default decode summary still omits peer addresses.
+                source.seek(0)
+                output = json.dumps(list(debug.decode(debug.read_btsnoop(source))))
+                self.assertNotIn("AA:BB:CC:DD:EE:FF", output)
+
+    def test_prefers_latest_accepted_key_when_station_is_repaired(self):
+        source = snoop(
+            (1, self.le_connect("AA:BB:CC:DD:EE:FF", handle=2)),
+            self.write_record(self.op1(key=self.KEY, sequence=1).encode(), handle=2),
+            self.notify_record(self.auth_reply(sequence=1).encode(), handle=2),
+            (1, self.le_connect("AA:BB:CC:DD:EE:FF", handle=4)),
+            self.write_record(
+                self.op1(key=self.KEY_TWO, sequence=2).encode(), handle=4
+            ),
+            self.notify_record(self.auth_reply(sequence=2).encode(), handle=4),
+        )
+        found = debug.find_pair_keys(debug.read_btsnoop(source))
+        self.assertEqual(
+            found,
+            [
+                debug.RecoveredPairKey(
+                    self.KEY_TWO.decode(), "AA:BB:CC:DD:EE:FF", True
+                )
+            ],
+        )
+
+    def test_prefers_accepted_key_over_rejected_attempt(self):
+        reset = {
+            "event": "reset",
+            "connection": 1,
+            "t": 0.0,
+            "address": "AA:BB:CC:DD:EE:FF",
+        }
+        events = [
+            reset,
+            gatt(self.op1(key=self.KEY, sequence=1).encode(), direction="tx"),
+            gatt(self.auth_reply(status=2, sequence=1).encode(), direction="rx"),
+            gatt(self.op1(key=self.KEY_TWO, sequence=2).encode(), direction="tx"),
+            gatt(self.auth_reply(status=0, sequence=2).encode(), direction="rx"),
+        ]
+        found = debug.find_pair_keys(iter(events))
+        self.assertEqual(
+            found,
+            [
+                debug.RecoveredPairKey(
+                    self.KEY_TWO.decode(), "AA:BB:CC:DD:EE:FF", True
+                )
+            ],
+        )
+
+    def test_recovers_multiple_stations_with_addresses(self):
+        source = snoop(
+            (1, self.le_connect("AA:BB:CC:DD:EE:01", handle=2)),
+            self.write_record(self.op1(key=self.KEY, sequence=1).encode(), handle=2),
+            self.notify_record(self.auth_reply(sequence=1).encode(), handle=2),
+            (1, self.le_connect("AA:BB:CC:DD:EE:02", handle=3)),
+            self.write_record(
+                self.op1(key=self.KEY_TWO, sequence=2).encode(), handle=3
+            ),
+            self.notify_record(self.auth_reply(sequence=2).encode(), handle=3),
+        )
+        found = debug.find_pair_keys(debug.read_btsnoop(source))
+        self.assertEqual(
+            found,
+            [
+                debug.RecoveredPairKey(self.KEY.decode(), "AA:BB:CC:DD:EE:01", True),
+                debug.RecoveredPairKey(
+                    self.KEY_TWO.decode(), "AA:BB:CC:DD:EE:02", True
+                ),
+            ],
+        )
+
+    def test_rejects_shifted_hex_inside_nonce_and_unknown_encryption(self):
+        # ASCII-hex nonce plus bad key tail must not return a shifted slice.
+        malformed = b"\x01" + b"1234" + b"a" * 31 + b"Z" + b"\x00"
+        self.assertIsNone(debug._pair_key_in_payload(malformed))
+        unknown_enc = debug.duml.DumlPacket(
+            2, 0xAB, 7, 0x21, 0x5A, 0x6A, b"\x01" * 38
+        )
+        self.assertEqual(
+            debug.find_pair_keys(iter([gatt(unknown_enc.encode(), direction="tx")])), []
+        )
+
+    def test_missing_cryptography_reports_clear_error_for_power_1000(self):
+        events = [gatt(self.op1(encrypted=True).encode(), direction="tx")]
+        with (
+            patch.object(
+                debug.duml,
+                "decrypt_power_1000_payload",
+                side_effect=ModuleNotFoundError("No module named 'cryptography'"),
+            ),
+            self.assertRaisesRegex(RuntimeError, "Power 1000.*cryptography"),
+        ):
+            debug.find_pair_keys(iter(events))
+
+    def test_reads_android_bugreport_zip_with_rotated_logs(self):
+        older = snoop(
+            (1, self.le_connect("AA:BB:CC:DD:EE:FF", handle=2)),
+            self.write_record(self.op1(key=self.KEY, sequence=1).encode(), handle=2),
+            self.notify_record(self.auth_reply(sequence=1).encode(), handle=2),
+        ).getvalue()
+        newer = snoop(
+            (1, self.le_connect("AA:BB:CC:DD:EE:FF", handle=2)),
+            self.write_record(
+                self.op1(key=self.KEY_TWO, sequence=2).encode(), handle=2
+            ),
+            self.notify_record(self.auth_reply(sequence=2).encode(), handle=2),
+        ).getvalue()
+        with tempfile.TemporaryDirectory() as directory:
+            zip_path = Path(directory) / "bugreport-test.zip"
+            with zipfile.ZipFile(zip_path, "w") as archive:
+                # Write current before .last to verify order ignores zip order.
+                archive.writestr("FS/data/misc/bluetooth/logs/btsnoop_hci.log", newer)
+                archive.writestr(
+                    "FS/data/misc/bluetooth/logs/btsnoop_hci.log.last", older
+                )
+            found = debug.find_pair_keys(debug.read_capture(zip_path))
+            self.assertEqual(
+                found,
+                [
+                    debug.RecoveredPairKey(
+                        self.KEY_TWO.decode(), "AA:BB:CC:DD:EE:FF", True
+                    )
+                ],
+            )
+
+            empty_zip = Path(directory) / "bugreport-empty.zip"
+            with zipfile.ZipFile(empty_zip, "w") as archive:
+                archive.writestr("bugreport.txt", "no btsnoop here")
+            with self.assertRaisesRegex(ValueError, "No Bluetooth HCI snoop log"):
+                list(debug.read_capture(empty_zip))
+
+    def test_reads_vendor_named_snoop_logs_in_bugreport_zip(self):
+        # Some phones also write snoop logs as BT_HCI_*.cfa beside btsnoop_hci.log;
+        # selection must follow the btsnoop header, not the file name.
+        keyed = snoop(
+            (1, self.le_connect("AA:BB:CC:DD:EE:FF", handle=2)),
+            self.write_record(self.op1(sequence=1).encode(), handle=2),
+            self.notify_record(self.auth_reply(sequence=1).encode(), handle=2),
+        ).getvalue()
+        logs = "FS/data/misc/bluetooth/logs/"
+        with tempfile.TemporaryDirectory() as directory:
+            zip_path = Path(directory) / "bugreport-vendor.zip"
+            with zipfile.ZipFile(zip_path, "w") as archive:
+                archive.writestr(logs + "btsnoop_hci.log", snoop().getvalue())
+                archive.writestr(logs + "BT_HCI_2026_0530_011425.cfa", keyed)
+                archive.writestr(
+                    logs + "BT_HCI_2026_0530_120236.cfa.curf", snoop().getvalue()
+                )
+                archive.writestr(logs + "BT_HCI_notes.cfa", b"not a btsnoop log file")
+            found = debug.find_pair_keys(debug.read_capture(zip_path))
+        self.assertEqual(
+            found,
+            [debug.RecoveredPairKey(self.KEY.decode(), "AA:BB:CC:DD:EE:FF", True)],
+        )
+
+    def test_bugreport_zip_orders_by_mtime_before_last_suffix(self):
+        older = snoop(
+            (1, self.le_connect("AA:BB:CC:DD:EE:FF", handle=2)),
+            self.write_record(self.op1(key=self.KEY, sequence=1).encode(), handle=2),
+            self.notify_record(self.auth_reply(sequence=1).encode(), handle=2),
+        ).getvalue()
+        newer = snoop(
+            (1, self.le_connect("AA:BB:CC:DD:EE:FF", handle=2)),
+            self.write_record(
+                self.op1(key=self.KEY_TWO, sequence=2).encode(), handle=2
+            ),
+            self.notify_record(self.auth_reply(sequence=2).encode(), handle=2),
+        ).getvalue()
+        logs = "FS/data/misc/bluetooth/logs/"
+        with tempfile.TemporaryDirectory() as directory:
+            zip_path = Path(directory) / "bugreport-mtime.zip"
+            with zipfile.ZipFile(zip_path, "w") as archive:
+                old_info = zipfile.ZipInfo(
+                    logs + "BT_HCI_2026_0529_010000.cfa", (2026, 5, 29, 1, 0, 0)
+                )
+                new_info = zipfile.ZipInfo(
+                    logs + "btsnoop_hci.log.last", (2026, 5, 30, 12, 0, 0)
+                )
+                archive.writestr(new_info, newer)
+                archive.writestr(old_info, older)
+            found = debug.find_pair_keys(debug.read_capture(zip_path))
+        self.assertEqual(
+            found,
+            [debug.RecoveredPairKey(self.KEY_TWO.decode(), "AA:BB:CC:DD:EE:FF", True)],
+        )
+
+    def test_capture_made_by_this_tool_never_contains_the_key(self):
+        stream = io.StringIO()
+        recorder = debug.Recorder(stream, "capture")
+        recorder.gatt("tx", self.op1().encode())
+        events = [json.loads(line) for line in stream.getvalue().splitlines()]
+        self.assertIsNone(debug.find_pair_key(iter(events)))
+
+    def test_absent_key_returns_none(self):
+        events = [
+            gatt(packet().encode()),
+            gatt(self.op1().encode()),  # a station response, not the app's write
+        ]
+        self.assertIsNone(debug.find_pair_key(iter(events)))
+
+    def test_cli_prints_key_address_and_warning_offline(self):
+        data = snoop(
+            (1, self.le_connect("AA:BB:CC:DD:EE:FF", handle=2)),
+            self.write_record(self.op1().encode(), handle=2),
+            self.notify_record(self.auth_reply(status=0).encode(), handle=2),
+        ).getvalue()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "bugreport-device.zip"
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("FS/data/misc/bluetooth/logs/btsnoop_hci.log", data)
+            result = subprocess.run(
+                [sys.executable, "-I", str(SCRIPT), "pair-key", str(path)],
+                cwd=directory,
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+        self.assertEqual(result.stdout.strip(), self.KEY.decode())
+        self.assertIn("AA:BB:CC:DD:EE:FF", result.stderr)
+        self.assertIn("password", result.stderr)
+
+    def test_cli_lists_multiple_stations_and_warns_on_rejection(self):
+        multi = snoop(
+            (1, self.le_connect("AA:BB:CC:DD:EE:01", handle=2)),
+            self.write_record(self.op1(key=self.KEY, sequence=1).encode(), handle=2),
+            self.notify_record(self.auth_reply(sequence=1).encode(), handle=2),
+            (1, self.le_connect("AA:BB:CC:DD:EE:02", handle=3)),
+            self.write_record(
+                self.op1(key=self.KEY_TWO, sequence=2).encode(), handle=3
+            ),
+            self.notify_record(
+                self.auth_reply(status=2, sequence=2).encode(), handle=3
+            ),
+        ).getvalue()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "btsnoop_hci.log"
+            path.write_bytes(multi)
+            result = subprocess.run(
+                [sys.executable, "-I", str(SCRIPT), "pair-key", str(path)],
+                cwd=directory,
+                text=True,
+                capture_output=True,
+                check=True,
+            )
+        self.assertEqual(
+            result.stdout.splitlines(),
+            [
+                f"AA:BB:CC:DD:EE:01  {self.KEY.decode()}",
+                f"AA:BB:CC:DD:EE:02  {self.KEY_TWO.decode()}",
+            ],
+        )
+        self.assertIn("Found 2 distinct keys", result.stderr)
+        self.assertIn("rejected", result.stderr)
+
+    def test_cli_reports_a_missing_key_without_crashing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "empty.log"
+            path.write_bytes(b"btsnoop\x00" + struct.pack(">II", 1, 1002))
+            result = subprocess.run(
+                [sys.executable, "-I", str(SCRIPT), "pair-key", str(path)],
+                cwd=directory,
+                text=True,
+                capture_output=True,
+            )
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("No pair key found", result.stderr)
 
 
 class DebugCaptureTests(unittest.IsolatedAsyncioTestCase):
