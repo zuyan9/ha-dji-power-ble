@@ -8,6 +8,7 @@ Bluetooth traffic only if the logs are not enough.
 | Home Assistant, including ESPHome proxies | [HA debug logs](#home-assistant-logs) |
 | Direct Bluetooth discovery or communication | [`scan`, then `capture`](#local-ble-tools) |
 | DJI Home, or comparing app behavior | [Android HCI capture](#dji-home-app-captures), then `decode` |
+| Manual setup without DJI cloud login | [Recover your pair key](#recover-your-pair-key) |
 
 ## Station stops advertising or rejects authentication
 
@@ -106,13 +107,14 @@ python3 scripts/dji_power_debug.py decode artifacts/station.jsonl \
 
 To compare the integration with DJI Home, capture an Android Bluetooth HCI log:
 
-1. Confirm the station is set up in DJI Home, and disable its HA entry.
+1. Confirm the station is set up in DJI Home, and disable its HA entry if already added.
 2. Turn off Wi-Fi and cellular data on the phone (keeping Bluetooth on) so DJI Home
    cannot use the cloud.
 3. Enable Android Developer options (usually: tap **Build number** seven times under
    **Settings → About phone**).
-4. In Developer options, set **Bluetooth HCI snoop log** to **Enabled** or **Full**.
-   Toggle Bluetooth off and on to start logging, and disconnect other Bluetooth devices.
+4. In Developer options, set **Bluetooth HCI snoop log** to **Full** (or **Enabled** if
+   **Full** is not shown; avoid **Filtered**). Toggle Bluetooth off and on to start
+   logging, and disconnect other Bluetooth devices.
 5. Open DJI Home. It should connect over Bluetooth ("Network Unavailable" is expected).
    Browse until readings appear, and optionally change a few settings.
 6. Run **Developer options → Take bug report** (**Full** if available), wait for the
@@ -120,12 +122,38 @@ To compare the integration with DJI Home, capture an Android Bluetooth HCI log:
    [Android's bug-report guide](https://developer.android.com/studio/debug/bug-report#bugreportdevice).
 7. Close DJI Home, turn off the HCI snoop log, toggle Bluetooth off and on, re-enable
    Wi-Fi and cellular data, and re-enable the HA entry.
-8. Unzip the bug report and locate `btsnoop_hci.log` (often under
-   `FS/data/misc/bluetooth/logs/`). Share it privately with the maintainer rather than
-   posting it on a public GitHub issue, as it can contain your `pair_key` and device
+8. Inspect the bug-report zip directly with `decode`, or unzip and locate the
+   Bluetooth logs under `FS/data/misc/bluetooth/logs/` (such as `btsnoop_hci.log` or
+   `BT_HCI_*.cfa`). Share logs privately with the maintainer rather than posting
+   them on a public GitHub issue, as they can contain your `pair_key` and device
    identity.
 9. To rotate the Bluetooth pair key afterward, reset the station and set it up again in
    DJI Home and Home Assistant.
+
+## Recover your pair key
+
+Read the pair key from an Android phone instead of signing in to DJI. *(Android only—on
+iPhone, use the **DJI account** or **member token** setup option.)*
+
+1. Follow **steps 1–7** of [DJI Home app captures](#dji-home-app-captures) to export an
+   Android bug-report zip (opening DJI Home until readings appear is enough; stop before
+   step 8).
+2. Download or clone this repository on a computer with Python 3.11+ and run `pair-key`
+   on the zip (no need to unzip):
+
+   ```bash
+   python3 scripts/dji_power_debug.py pair-key bugreport-*.zip
+   ```
+
+   *Original DJI Power 1000 only:* install `cryptography` first
+   (`python3 -m pip install cryptography`).
+3. Paste the printed pair key (and Bluetooth address, if shown) into Home Assistant's
+   **Manual pair key** form.
+
+- **Delete the bug-report zip afterward**—it contains your pair key. Never attach it to
+  an issue.
+- **After a station reset**, DJI Home creates a new key; delete and re-add the Home
+  Assistant entry (**Reconfigure** only changes the model).
 
 ## Inspect and share
 

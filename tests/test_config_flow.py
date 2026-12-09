@@ -519,11 +519,40 @@ class ConfigFlowTests(IsolatedAsyncioTestCase):
             "test@example.invalid", PASSWORD, "ticket", email_code="123456"
         )
 
+    async def test_manual_step_passes_pair_key_docs_url(self):
+        flow = self.flow()
+        initial = await flow.async_step_manual()
+        self.assertEqual(
+            initial["description_placeholders"],
+            {"docs_url": flow_module.PAIR_KEY_DOCS_URL},
+        )
+        invalid = await flow.async_step_manual(
+            {"address": ADDRESS, "pair_key": "not-a-key"}
+        )
+        self.assertEqual(invalid["errors"], {"base": "invalid_pair_key"})
+        self.assertEqual(
+            invalid["description_placeholders"],
+            {"docs_url": flow_module.PAIR_KEY_DOCS_URL},
+        )
+
     def test_setup_error_translations_are_synchronized(self):
-        component = Path(__file__).parents[1] / "custom_components" / "dji_power_ble"
-        strings = json.loads((component / "strings.json").read_text())
+        root = Path(__file__).parents[1]
+        component = root / "custom_components" / "dji_power_ble"
+        strings_text = (component / "strings.json").read_text()
+        strings = json.loads(strings_text)
         english = json.loads((component / "translations/en.json").read_text())
         self.assertEqual(strings, english)
+        # hassfest rejects literal URLs in strings.json; links must use placeholders.
+        self.assertNotIn("http://", strings_text)
+        self.assertNotIn("https://", strings_text)
+        self.assertIn("{docs_url}", strings["config"]["step"]["manual"]["description"])
+        troubleshooting = (root / "docs" / "troubleshooting.md").read_text()
+        self.assertIn("## Recover your pair key", troubleshooting)
+        self.assertTrue(
+            flow_module.PAIR_KEY_DOCS_URL.endswith(
+                "docs/troubleshooting.md#recover-your-pair-key"
+            )
+        )
         for key in (
             "invalid_address", "email_required", "password_required", "invalid_model"
         ):

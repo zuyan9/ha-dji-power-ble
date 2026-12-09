@@ -13,7 +13,7 @@
       },
       "manual": {
         "title": "Enter pair key",
-        "description": "Enter the station's Bluetooth address and its 32-character local pair key.",
+        "description": "Enter the station's Bluetooth address and 32-character local pair key. See [how to recover the pair key from Android]({docs_url}).",
         "data": {
           "address": "Bluetooth address (e.g. AA:BB:CC:DD:EE:FF)",
           "pair_key": "Pair key (32 hex characters)",
