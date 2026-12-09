@@ -86,11 +86,13 @@ If a station that worked before is no longer found or rejects its pair key,
 
 ## Development
 
-The protocol tests are deterministic and require neither Home Assistant nor Bluetooth:
+The test suite is deterministic and requires neither Home Assistant nor Bluetooth
+hardware:
 
 ```bash
-python3 -m pip install "cryptography>=44.0.0" aiohttp voluptuous
-python3 -m unittest discover -v
+python3 -m venv .venv
+.venv/bin/python -m pip install "cryptography>=44.0.0" aiohttp voluptuous bleak
+.venv/bin/python -m unittest discover -v
 uvx ruff check custom_components tests scripts
 ```
 
