@@ -86,7 +86,8 @@ If a station that worked before is no longer found or rejects its pair key,
 
 ## Development
 
-The protocol tests are deterministic and require neither Home Assistant nor Bluetooth:
+The test suite is deterministic and requires neither Home Assistant nor Bluetooth
+hardware:
 
 ```bash
 python3 -m venv .venv

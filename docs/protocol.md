@@ -99,8 +99,8 @@ report the returned status without assuming every rejection means a wrong key.
 
 On the original Power 1000, the five-byte challenge becomes a 16-byte encrypted
 payload with attributes `0x86`. Its first wire byte is ciphertext, so it is not an
-authentication status. This transport behavior is verified in firmware `01.00.15.00`
-through `01.00.18.00`, and an owner confirmed it on a Power 1000 with `01.00.18.00`
+authentication status. Verified in firmware `01.00.15.00`–`01.00.18.00` and confirmed
+on hardware with `01.00.18.00`
 ([issue 10](https://github.com/zuyan9/ha-dji-power-ble/issues/10)).
 
 The integration authenticates an already-bound station. Account and token setup are
@@ -449,7 +449,7 @@ derived from DJI Home; integers are little-endian:
 DJI Home 1.6.0 starts the tail at byte 79, giving an 86-byte record. DJI Home 1.6.9
 inserts the meter brand there and starts the tail at byte 96, giving 103 bytes. It
 reads longer records the same way and drops shorter ones, including 86-byte records.
-A Power 2000 on firmware 01.00.1500 reports 86 bytes.
+A Power 2000 on firmware `01.00.1500` reports 86 bytes.
 The integration reads the tail from a record of exactly 86 bytes or of at least 103
 bytes; with any other length, Meter phase and Auto Resume are unavailable. A record
 shorter than 86 bytes makes every Energy Saver control unavailable.
@@ -475,9 +475,9 @@ leaving a grid-tied mode keeps byte 16. Selecting the active mode sends nothing.
 - Max self-consumption also requires a linked meter: bytes 42–78, with every NUL
   byte removed, must decode as non-empty UTF-8, as in DJI Home.
 - DJI Home additionally lists grid-tied modes only in countries on an online
-  allow-list, and writes them only while it reaches the station through DJI's
-  cloud, never over BLE. Neither check is available to the integration. A Power
-  2000 on firmware 01.00.1500 accepted both grid-tied modes over BLE.
+  allow-list, and writes them only through DJI's cloud, never over BLE. The
+  integration has neither check; a Power 2000 on firmware `01.00.1500` accepted
+  both grid-tied modes over BLE.
 
 **Discharge during peak periods**, **Charge during off-peak periods** and
 **Off-peak charging power** write bytes 2, 3 and 12–15. They are available while
@@ -521,15 +521,19 @@ preserves both watt setpoints and all other settings. Automatic also requires a
 linked smart meter; link it in DJI Home first. Both watt numbers are available only
 in Manual with valid reported limits.
 
-The Energy Saver encoding and mode checks are derived from DJI Home. On a Power 2000
-on firmware 01.00.1500, each mode change in DJI Home changed only bytes 1 and 16, as
-the integration writes them. Over BLE, every mode, both Scheduled Periods switches
-and the off-peak charging power were written and confirmed by readback, and the
-meter phase was read in Max self-consumption
-([issue 61](https://github.com/zuyan9/ha-dji-power-ble/issues/61)). Manual recharge
-and discharge power have been reported working. Writing Auto Resume or Power
-adjustment is not yet hardware-tested, nor is the Power Auro 2000 Elite, which shares
-the Power 2000's app profile.
+The Energy Saver encoding and mode checks come from DJI Home. On a Power 2000
+(`01.00.1500`), every mode change in DJI Home modified only bytes 1 and 16, matching
+the integration. Hardware-tested over BLE on that station:
+
+- All four modes, both Scheduled periods switches, and off-peak charging power
+  (confirmed by readback), plus the meter phase reading in Max self-consumption
+  ([issue 61](https://github.com/zuyan9/ha-dji-power-ble/issues/61)).
+- Manual recharge and discharge power
+  ([issue 62](https://github.com/zuyan9/ha-dji-power-ble/issues/62)).
+
+Not yet hardware-tested: writing Auto Resume or Power adjustment, actual
+charging/discharging behavior of the Scheduled periods switches, and the Power Auro
+2000 Elite (which shares the Power 2000's app profile).
 
 ### Electricity price periods
 
