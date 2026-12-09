@@ -150,8 +150,7 @@ iPhone, use the **DJI account** or **member token** setup option.)*
 3. Paste the printed pair key (and Bluetooth address, if shown) into Home Assistant's
    **Manual pair key** form.
 
-- **Delete the bug-report zip afterward**—it contains your pair key. Never attach it to
-  an issue.
+- Delete the bug-report zip afterward - it contains your pair key.
 - **After a station reset**, DJI Home creates a new key; delete and re-add the Home
   Assistant entry (**Reconfigure** only changes the model).
 
