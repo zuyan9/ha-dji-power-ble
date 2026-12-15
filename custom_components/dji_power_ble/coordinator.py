@@ -20,6 +20,7 @@ from .const import (
     DOMAIN,
 )
 from .device import DjiPowerDevice, DjiPowerError, DjiPowerScheduleChangedError
+from .reconnect import ReconnectPacer
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -32,10 +33,13 @@ class DjiPowerCoordinator(DataUpdateCoordinator[dict[str, object]]):
         hass: HomeAssistant,
         entry: ConfigEntry,
         device: DjiPowerDevice,
+        reconnect: ReconnectPacer | None = None,
     ) -> None:
         super().__init__(hass, _LOGGER, name=f"{DOMAIN} {device.address}")
         self.entry = entry
         self.device = device
+        self._reconnect = reconnect if reconnect is not None else ReconnectPacer()
+        self._reconnect_timer: asyncio.TimerHandle | None = None
         self._closed = False
         self._publish_interval = float(
             entry.options.get(CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL)
@@ -123,10 +127,27 @@ class DjiPowerCoordinator(DataUpdateCoordinator[dict[str, object]]):
         self.async_set_update_error(
             UpdateFailed(str(error) if error else "Bluetooth connection lost")
         )
+        wait = self._reconnect.link_lost(self.hass.loop.time())
         # Scheduling a reload while the entry is still setting up deadlocks the
         # setup task against its own reload. Initial-refresh failures already
         # become ConfigEntryNotReady and are retried by HA.
         if self.entry.state is ConfigEntryState.LOADED:
+            _LOGGER.debug(
+                "%s: Bluetooth link lost; reconnecting in %.0f seconds",
+                self.device.address,
+                wait,
+            )
+            if self._reconnect_timer is not None:
+                self._reconnect_timer.cancel()
+            self._reconnect_timer = self.hass.loop.call_later(
+                wait, self._reconnect_entry
+            )
+
+    @callback
+    def _reconnect_entry(self) -> None:
+        """Reload the entry for a new connection, unless it is closing."""
+        self._reconnect_timer = None
+        if not self._closed and not self.hass.is_stopping:
             self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
 
     async def _async_update_data(self) -> dict[str, object]:
@@ -201,6 +222,9 @@ class DjiPowerCoordinator(DataUpdateCoordinator[dict[str, object]]):
         if self._closed:
             return
         self._closed = True
+        if self._reconnect_timer is not None:
+            self._reconnect_timer.cancel()
+            self._reconnect_timer = None
         self._unsub_state()
         self._unsub_disconnect()
         if self._unsub_allocations is not None:

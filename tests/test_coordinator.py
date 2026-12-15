@@ -177,6 +177,7 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.loop.time.return_value = 100.0
         self.hass = types.SimpleNamespace(
             loop=self.loop,
+            is_stopping=False,
             config_entries=types.SimpleNamespace(async_schedule_reload=Mock()),
         )
         self.entry = types.SimpleNamespace(
@@ -253,6 +254,12 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             str(self.coordinator.last_exception), "test BLE disconnect"
         )
+        self.hass.config_entries.async_schedule_reload.assert_not_called()
+        self.assertEqual(
+            self.loop.call_later.call_args.args,
+            (5.0, self.coordinator._reconnect_entry),
+        )
+        self.coordinator._reconnect_entry()
         self.hass.config_entries.async_schedule_reload.assert_called_once_with("station")
         # Also exercise a callback already queued by the loop when cancellation runs.
         flush_pending()
@@ -478,6 +485,49 @@ class CoordinatorTests(unittest.IsolatedAsyncioTestCase):
             str(self.coordinator.last_exception), "Bluetooth connection lost"
         )
         self.hass.config_entries.async_schedule_reload.assert_not_called()
+        self.loop.call_later.assert_not_called()
+        # The drop still counts: the next one waits longer.
+        self.assertEqual(self.coordinator._reconnect.delay, 5.0)
+
+    def test_reconnect_waits_longer_while_links_keep_dropping(self) -> None:
+        reload = self.hass.config_entries.async_schedule_reload
+        reconnect = coordinator_module.ReconnectPacer()
+        for expected in (5.0, 10.0, 20.0):
+            with self.subTest(wait=expected):
+                coordinator = coordinator_module.DjiPowerCoordinator(
+                    self.hass, self.entry, self.device, reconnect
+                )
+                self.loop.call_later.reset_mock()
+                reload.reset_mock()
+
+                coordinator._handle_disconnect(None)
+
+                reload.assert_not_called()
+                self.assertEqual(
+                    self.loop.call_later.call_args.args,
+                    (expected, coordinator._reconnect_entry),
+                )
+                coordinator._reconnect_entry()
+                reload.assert_called_once_with("station")
+
+    def test_closing_or_stopping_cancels_a_scheduled_reconnect(self) -> None:
+        reload = self.hass.config_entries.async_schedule_reload
+        self.coordinator._handle_disconnect(None)
+        timer = self.loop.call_later.return_value
+
+        self.coordinator.async_release_device()
+
+        timer.cancel.assert_called_once_with()
+        self.coordinator._reconnect_entry()  # A timer the loop had already queued.
+        reload.assert_not_called()
+
+        coordinator = coordinator_module.DjiPowerCoordinator(
+            self.hass, self.entry, self.device
+        )
+        coordinator._handle_disconnect(None)
+        self.hass.is_stopping = True
+        coordinator._reconnect_entry()
+        reload.assert_not_called()
 
     def _prepare_throttled_control(self, state: dict[str, object]) -> tuple:
         self.loop.reset_mock()
