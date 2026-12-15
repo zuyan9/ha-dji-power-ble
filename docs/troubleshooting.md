@@ -14,8 +14,8 @@ Bluetooth traffic only if the logs are not enough.
 
 If a previously working station is no longer found (`no recent advertisement`) or
 rejects its pair key (`station rejected authentication (status=03)`), power-cycle it.
-This has been reported after long uptime; restarting Home Assistant does not reset the
-station.
+This has been reported after long uptime and after a burst of disconnects; restarting
+Home Assistant does not reset the station.
 
 1. Unplug AC and all other power inputs.
 2. Hold the power button until the screen goes completely dark (outputs turn off).
@@ -27,6 +27,9 @@ The **Bluetooth source** diagnostic sensor shows the adapter or proxy holding th
 connection. Its `rssi_at_connection` attribute records signal strength just before
 connecting; it does not update live because the station stops advertising while
 connected.
+
+After a dropped link, the integration waits five seconds before reconnecting, and up to
+two minutes while links keep dropping within a minute of connecting.
 
 A weak signal or busy adapter causes disconnects. Move the station or adapter closer, or
 set **Bluetooth connection source** to **Automatic** so Home Assistant can use any

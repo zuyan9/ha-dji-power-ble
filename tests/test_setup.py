@@ -218,6 +218,38 @@ class SetupTests(unittest.IsolatedAsyncioTestCase):
         cancel.assert_called_once_with()
         self.assertFalse(self.hass.data[integration._REAPPEAR_CALLBACKS_KEY])
 
+    async def test_only_a_completed_setup_counts_as_a_working_link(self):
+        reconnect = integration._reconnect_pacer(self.hass, self.entry.entry_id)
+        for now in (0.0, 10.0):
+            reconnect.link_lost(now)
+        self.assertEqual(reconnect.delay, 10.0)
+        self.hass.config_entries.async_forward_entry_setups.side_effect = (
+            ConfigEntryNotReady("platforms failed")
+        )
+
+        with self.assertRaises(ConfigEntryNotReady):
+            await integration.async_setup_entry(self.hass, self.entry)
+        self.assertEqual(reconnect.link_lost(160.0), 20.0)
+
+        self.hass.config_entries.async_forward_entry_setups.side_effect = None
+        self.assertTrue(await integration.async_setup_entry(self.hass, self.entry))
+        # Setup finished at 100 s; a link that lasted a minute resets the wait.
+        self.assertEqual(reconnect.link_lost(160.0), 5.0)
+        self.assertIs(
+            integration.DjiPowerCoordinator.call_args.args[3], reconnect
+        )
+
+    async def test_removing_entry_forgets_its_reconnect_pacing(self):
+        reconnect = integration._reconnect_pacer(self.hass, self.entry.entry_id)
+        reconnect.link_lost(100.0)
+
+        await integration.async_remove_entry(self.hass, self.entry)
+
+        self.assertNotIn("entry-1", self.hass.data[integration._RECONNECT_PACERS_KEY])
+        self.assertIsNot(
+            integration._reconnect_pacer(self.hass, self.entry.entry_id), reconnect
+        )
+
     async def test_setup_failure_or_cancellation_releases_resources(self):
         for phase in ("refresh", "platforms"):
             for error_type in (
@@ -602,7 +634,8 @@ class SetupTests(unittest.IsolatedAsyncioTestCase):
 
         integration.DjiPowerDevice.assert_not_called()
         integration.DjiPowerCoordinator.assert_called_once_with(
-            self.hass, self.entry, self.device
+            self.hass, self.entry, self.device,
+            integration._reconnect_pacer(self.hass, self.entry.entry_id),
         )
         lookup.assert_not_awaited()
         bluetooth.async_last_service_info.assert_not_called()

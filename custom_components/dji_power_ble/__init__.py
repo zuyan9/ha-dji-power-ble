@@ -39,6 +39,7 @@ from .duml import (
     parse_manufacturer_data,
     resolve_model,
 )
+from .reconnect import ReconnectPacer
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -56,6 +57,7 @@ PLATFORMS = [
 _REAPPEAR_CALLBACKS_KEY = f"{DOMAIN}_reappear_callbacks"
 _SHUTDOWN_CALLBACKS_KEY = f"{DOMAIN}_shutdown_callbacks"
 _RETAINED_CONNECTIONS_KEY = f"{DOMAIN}_retained_connections"
+_RECONNECT_PACERS_KEY = f"{DOMAIN}_reconnect_pacers"
 _MAX_ADVERTISEMENT_AGE = 60.0
 _RELOAD_HANDOFF_TIMEOUT = 60.0
 
@@ -192,6 +194,16 @@ async def _async_take_retained(
     if retained.cancel_shutdown is not None:
         retained.cancel_shutdown()
     return retained.device
+
+
+def _reconnect_pacer(hass: HomeAssistant, entry_id: str) -> ReconnectPacer:
+    """Return the entry's reconnect pacing, which outlives each setup."""
+    pacers: dict[str, ReconnectPacer] = hass.data.setdefault(
+        _RECONNECT_PACERS_KEY, {}
+    )
+    if (pacer := pacers.get(entry_id)) is None:
+        pacer = pacers[entry_id] = ReconnectPacer()
+    return pacer
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
@@ -359,6 +371,7 @@ async def _async_create_device(
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up a coordinator, reusing a live client during a compatible reload."""
+    reconnect = _reconnect_pacer(hass, entry.entry_id)
     device = None
     coordinator = None
     platforms_started = False
@@ -367,7 +380,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if device is None:
             device = await _async_create_device(hass, entry)
         _cancel_reappear_callback(hass, entry)
-        coordinator = DjiPowerCoordinator(hass, entry, device)
+        coordinator = DjiPowerCoordinator(hass, entry, device, reconnect)
         await coordinator.async_config_entry_first_refresh()
         hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
         platforms_started = True
@@ -406,6 +419,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 hass, entry, entry.data[CONF_ADDRESS].upper(), _local_adapter(entry)
             )
         raise
+    reconnect.link_up(hass.loop.time())
     return True
 
 
@@ -440,4 +454,5 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Close an unclaimed reload session and remove all pending callbacks."""
     _cancel_reappear_callback(hass, entry)
     _cancel_shutdown_callback(hass, entry)
+    hass.data.get(_RECONNECT_PACERS_KEY, {}).pop(entry.entry_id, None)
     await _async_close_retained(hass, entry.entry_id)

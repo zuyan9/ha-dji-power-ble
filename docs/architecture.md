@@ -134,9 +134,10 @@ the latest values.
 Connection establishment has a 30-second deadline and individual requests have an
 eight-second timeout covering the write and response. If subscription exposes an
 incomplete GATT service cache, the client clears the cache, reconnects, and retries once.
-An unexpected disconnect marks the coordinator unavailable and schedules a config-entry
-reload. If the station is absent during setup, Home Assistant retries after a matching
-advertisement reappears.
+An unexpected disconnect marks the coordinator unavailable and reloads the config entry
+after a pause: five seconds, doubling up to two minutes while links keep dropping within a
+minute of connecting. If the station is absent during setup, Home Assistant retries after
+a matching advertisement reappears.
 
 ## Security and diagnostics
 
