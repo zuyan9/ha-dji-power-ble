@@ -22,7 +22,11 @@ class ModelFromNameTests(unittest.TestCase):
         self.assertEqual(
             duml.model_from_name("Power1000Mini-1104WD"), "DJI Power 1000 Mini"
         )
+        self.assertEqual(duml.model_from_name("power1000-1M00U6"), "DJI Power 1000")
+        self.assertEqual(duml.model_from_name("Power1000-1M01DR"), "DJI Power 1000")
+        self.assertIsNone(duml.model_from_name("Power1000V2-1001YZ"))
         self.assertIsNone(duml.model_from_name("Power2000-ABC"))
+        self.assertIsNone(duml.model_from_name("power1000"))
         self.assertIsNone(duml.model_from_name(None))
 
 

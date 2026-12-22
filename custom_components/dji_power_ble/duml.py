@@ -2002,13 +2002,19 @@ _UNMODELED_NAME = re.compile(r"DJI Power \(0x([0-9A-F]{2})\)")
 
 # Advertised BLE name prefixes, for scanners (e.g. ESPHome proxies) that drop the
 # manufacturer data. Only names seen on hardware are listed.
-_NAME_PREFIXES = {"Power1000Mini-": "DJI Power 1000 Mini"}
+_NAME_PREFIXES = {
+    "Power1000Mini-": "DJI Power 1000 Mini",
+    "Power1000-": "DJI Power 1000",
+}
 
 
 def model_from_name(name: str | None) -> str | None:
     """Return the model for a known advertised BLE name, else None."""
+    if not name:
+        return None
+    lowered = name.lower()
     for prefix, model in _NAME_PREFIXES.items():
-        if name and name.startswith(prefix):
+        if lowered.startswith(prefix.lower()):
             return model
     return None
 

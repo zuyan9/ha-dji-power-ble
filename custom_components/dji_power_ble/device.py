@@ -478,15 +478,23 @@ class DjiPowerDevice:
         """Decode a wire payload before interpreting command-specific fields."""
         if packet.encryption_type == 0:
             return packet.payload
-        if (
-            packet.encryption_type == POWER_1000_ENCRYPTION_TYPE
-            and self._encrypted_transport
+        if packet.encryption_type == POWER_1000_ENCRYPTION_TYPE and (
+            self._encrypted_transport or self.model == "DJI Power"
         ):
             return decrypt_power_1000_payload(packet.payload)
         raise ProtocolError(
             f"unsupported payload encryption type {packet.encryption_type} "
             f"for {self.model}"
         )
+
+    def _adopt_power_1000_transport(self, packet: DumlPacket) -> None:
+        """Promote an unresolved station after a valid Type-6 response."""
+        if (
+            not self._encrypted_transport
+            and packet.encryption_type == POWER_1000_ENCRYPTION_TYPE
+        ):
+            self.model = "DJI Power 1000"
+            self._encrypted_transport = True
 
     def _on_disconnect(self, _client: BleakClient) -> None:
         self._client = None
@@ -643,6 +651,7 @@ class DjiPowerDevice:
                 or len(parse_keyed_values(payload).get(CHARGE_LIMIT_KEY, b"")) != 24
             ):
                 return False
+            self._adopt_power_1000_transport(response)
             self._merge_data(self._parse_config(payload))
         except DjiPowerDisconnectedError:
             raise
@@ -818,6 +827,7 @@ class DjiPowerDevice:
                 raise DjiPowerAuthenticationError(
                     "station returned an invalid auth challenge"
                 )
+            self._adopt_power_1000_transport(challenge)
             material = challenge_payload[1:5] + self._pair_key + b"\x00"
             result = await self._request(
                 AUTH_COMMAND, bytes((CHECK_SECRET_KEY,)) + material

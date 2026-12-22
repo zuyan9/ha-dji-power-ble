@@ -483,6 +483,8 @@ class SetupTests(unittest.IsolatedAsyncioTestCase):
         self.service_info.manufacturer_data = {}
         for name, expected in (
             ("Power1000Mini-1104WD", "DJI Power 1000 Mini"),
+            ("power1000-1M00U6", "DJI Power 1000"),
+            ("Power1000-1M01DR", "DJI Power 1000"),
             ("Power2000-1104WD", "DJI Power"),
             (None, "DJI Power"),
         ):
@@ -491,6 +493,54 @@ class SetupTests(unittest.IsolatedAsyncioTestCase):
                 await integration._async_create_device(self.hass, self.entry)
                 self.assertEqual(integration.DjiPowerDevice.call_args.kwargs["model"],
                                  expected)
+
+    async def test_unresolved_power_1000_promotes_during_auth_and_persists_model(self):
+        from tests.test_device import FakeBleDevice, StationClient, device_module, duml
+
+        class PlainStartBindPower1000Client(StationClient):
+            async def write_gatt_char(self, uuid, value, *, response):
+                request = duml.DumlPacket.decode(value)
+                if request.flags == 0x20:
+                    self.wire_requests.append(request)
+                    self.requests.append((request.command_id, request.payload))
+                    self.send(
+                        request.command_id, self.challenge,
+                        sequence=request.sequence, flags=0x80,
+                    )
+                    return
+                await super().write_gatt_char(uuid, value, response=response)
+
+        self.entry.data["model"] = "DJI Power"
+        self._local_device_lookup(types.SimpleNamespace(details={"props": {}}))
+        bluetooth.async_last_service_info.return_value = None
+        created = []
+
+        def make_real_device(*args, **kwargs):
+            self.assertEqual(kwargs["model"], "DJI Power")
+            device = device_module.DjiPowerDevice(
+                FakeBleDevice(), args[1],
+                name=kwargs["name"], model=kwargs["model"],
+            )
+            client = PlainStartBindPower1000Client(device, encrypted=True)
+            device._client = client
+            device._write_characteristic = object()
+            created.append((device, client))
+            return device
+
+        async def first_refresh():
+            await created[0][0]._authenticate()
+
+        self.coordinator.async_config_entry_first_refresh.side_effect = first_refresh
+        with patch.object(integration, "DjiPowerDevice", side_effect=make_real_device):
+            self.assertTrue(await integration.async_setup_entry(self.hass, self.entry))
+
+        device, client = created[0]
+        self.assertEqual(device.model, "DJI Power 1000")
+        self.assertTrue(device._encrypted_transport)
+        self.assertEqual([p.flags for p in client.wire_requests], [0x20, 0x26])
+        self.hass.config_entries.async_update_entry.assert_called_once_with(
+            self.entry, data={**self.entry.data, "model": "DJI Power 1000"}
+        )
 
     async def test_invalid_cached_model_does_not_guess_from_device_name(self):
         self.entry.data["model"] = "DJI Power"
