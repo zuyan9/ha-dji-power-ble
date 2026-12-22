@@ -110,3 +110,9 @@ acknowledgements.
   appear only in diagnostics until their meaning is established.
 - Cell-level BMS values are not present on the known app-facing BLE command path.
 - DJI can change the optional account-login endpoints at any time.
+
+
+## References and other useful links
+
+- Reverse engineering of the DJI Power SDC port protocol: [elecblu-byte](https://github.com/elecblu-byte)/[dji-power-sdc-protocol](https://github.com/elecblu-byte/dji-power-sdc-protocol)
+- Home Assistant integration for DJI Power series: [hiromo](https://github.com/hiromo)/[ha-dji-power-bt](https://github.com/hiromo/ha-dji-power-bt)
