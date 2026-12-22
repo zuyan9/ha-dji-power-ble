@@ -137,6 +137,26 @@ class ConfigFlowTests(IsolatedAsyncioTestCase):
                 self.assertEqual(result["data_schema"]({}), {"model": expected})
                 flow.hass.config_entries.async_update_entry.assert_not_called()
 
+    def test_model_for_address_identifies_power_1000_from_name_without_mfr_data(
+        self,
+    ):
+        for name, expected in (
+            ("power1000-1M00U6", "DJI Power 1000"),
+            ("Power1000-1M01DR", "DJI Power 1000"),
+            ("Power1000V2-1001YZ", "DJI Power"),
+        ):
+            with self.subTest(name=name):
+                flow = self.flow()
+                advert = SimpleNamespace(
+                    address=ADDRESS.upper(),
+                    name=name,
+                    manufacturer_data={},
+                )
+                with patch.object(
+                    flow_module, "async_discovered_service_info", return_value=[advert]
+                ):
+                    self.assertEqual(flow._model_for_address(ADDRESS), expected)
+
     async def test_reconfigure_preserves_credentials_and_options_with_one_reload_owner(
         self,
     ):

@@ -2147,6 +2147,121 @@ class DeviceTests(unittest.IsolatedAsyncioTestCase):
                 device._request.assert_awaited_once()
                 self.assertIn("status=encrypted", logs.output[0])
 
+    async def test_unresolved_model_promotes_on_encrypted_start_bind(self):
+        class PlainStartBindPower1000Client(StationClient):
+            async def write_gatt_char(self, uuid, value, *, response):
+                request = duml.DumlPacket.decode(value)
+                if request.flags == 0x20:
+                    self.wire_requests.append(request)
+                    self.requests.append((request.command_id, request.payload))
+                    self.send(
+                        request.command_id, self.challenge,
+                        sequence=request.sequence, flags=0x80,
+                    )
+                    return
+                await super().write_gatt_char(uuid, value, response=response)
+
+        device = device_module.DjiPowerDevice(
+            FakeBleDevice(), "ab" * 16, name="Test station", model="DJI Power"
+        )
+        client = PlainStartBindPower1000Client(device, encrypted=True)
+        device._client = client
+        device._write_characteristic = object()
+
+        await device._authenticate()
+
+        self.assertEqual(device.model, "DJI Power 1000")
+        self.assertTrue(device._encrypted_transport)
+        self.assertEqual([p.flags for p in client.wire_requests], [0x20, 0x26])
+        self.assertEqual([len(p.payload) for p in client.wire_requests], [1, 48])
+
+    async def test_rejected_or_invalid_encrypted_start_bind_does_not_promote(
+        self,
+    ):
+        for challenge in (b"\x01" + b"\x00" * 4, b"\x00\x11\x22", b"\x02"):
+            with self.subTest(challenge=challenge):
+                device, _client = self._station("DJI Power", encrypted=False)
+                device._request = AsyncMock(
+                    return_value=duml.DumlPacket(
+                        0xAB, 0x02, 1, 0x86, duml.POWER_COMMAND_SET,
+                        duml.AUTH_COMMAND,
+                        duml.encrypt_power_1000_payload(challenge),
+                    )
+                )
+                with self.assertRaisesRegex(
+                    device_module.DjiPowerAuthenticationError, "invalid auth challenge"
+                ):
+                    await device._authenticate()
+                self.assertEqual(device.model, "DJI Power")
+                self.assertFalse(device._encrypted_transport)
+
+        device, _client = self._station("DJI Power", encrypted=False)
+        device._request = AsyncMock(
+            return_value=duml.DumlPacket(
+                0xAB, 0x02, 1, 0x86, duml.POWER_COMMAND_SET,
+                duml.AUTH_COMMAND, b"\x00" * 16,
+            )
+        )
+        with self.assertRaisesRegex(device_module.DjiPowerError, "cannot decode"):
+            await device._authenticate()
+        self.assertEqual(device.model, "DJI Power")
+        self.assertFalse(device._encrypted_transport)
+
+    async def test_resume_session_promotes_unresolved_model_only_on_valid_type_6_get(
+        self,
+    ):
+        limits = b"".join(
+            value.to_bytes(4, "little") for value in (100, 70, 80, 15, 0, 10)
+        )
+        valid_payload = bytes(4) + duml.build_keyed_set_payload(
+            [(duml.CHARGE_LIMIT_KEY, limits)], timestamp_ms=1
+        )
+        device, _client = self._station("DJI Power", encrypted=False)
+        device._request = AsyncMock(
+            return_value=duml.DumlPacket(
+                duml.POWER_DESTINATION, duml.APP_SOURCE, 1, 0x86,
+                duml.POWER_COMMAND_SET, duml.GET_COMMAND,
+                duml.encrypt_power_1000_payload(valid_payload),
+            )
+        )
+        self.assertTrue(await device._resume_session())
+        self.assertEqual(device.model, "DJI Power 1000")
+        self.assertTrue(device._encrypted_transport)
+        self.assertEqual(device.data["recharge_limit"], 80)
+
+        short_limits = bytes(4) + duml.build_keyed_set_payload(
+            [(duml.CHARGE_LIMIT_KEY, limits[:-1])], timestamp_ms=1
+        )
+        invalid_packets = (
+            duml.DumlPacket(
+                duml.POWER_DESTINATION, duml.APP_SOURCE, 1, 0x86,
+                duml.POWER_COMMAND_SET, duml.GET_COMMAND,
+                duml.encrypt_power_1000_payload(b"\x01" + valid_payload[1:]),
+            ),
+            duml.DumlPacket(
+                duml.POWER_DESTINATION, duml.APP_SOURCE, 1, 0x86,
+                duml.POWER_COMMAND_SET, duml.GET_COMMAND,
+                duml.encrypt_power_1000_payload(short_limits),
+            ),
+            duml.DumlPacket(
+                0x05, duml.APP_SOURCE, 1, 0x86,
+                duml.POWER_COMMAND_SET, duml.GET_COMMAND,
+                duml.encrypt_power_1000_payload(valid_payload),
+            ),
+            duml.DumlPacket(
+                duml.POWER_DESTINATION, duml.APP_SOURCE, 1, 0x86,
+                duml.POWER_COMMAND_SET, duml.GET_COMMAND,
+                b"\x00" * 16,
+            ),
+        )
+        for index, packet in enumerate(invalid_packets):
+            with self.subTest(index=index):
+                bad_device, _bad_client = self._station("DJI Power", encrypted=False)
+                bad_device._request = AsyncMock(return_value=packet)
+                self.assertFalse(await bad_device._resume_session())
+                self.assertEqual(bad_device.model, "DJI Power")
+                self.assertFalse(bad_device._encrypted_transport)
+
     async def test_malformed_encrypted_push_does_not_publish_state(self):
         device, _client = self._station()
         changes = []
